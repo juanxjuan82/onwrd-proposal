@@ -5,7 +5,7 @@
  * with a Replit Scheduled Deployment; it performs one DB-locked crawl, sends
  * the digest, and exits so a failed run is visible to the scheduler.
  */
-import { runScheduledCrawl, sendDigestEmail } from "../crawlers/scheduler.js";
+import { isBarbadosMonday, runScheduledCrawl, sendDigestEmail } from "../crawlers/scheduler.js";
 
 const log = (event: string, fields: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ event, ...fields }));
@@ -17,7 +17,9 @@ async function main(): Promise<void> {
   if (result.successfulSources.length === 0) {
     throw new Error(`No crawler source succeeded; failed=${result.failedSources.join(",") || "unknown"}`);
   }
-  const digest = await sendDigestEmail(result.newItems);
+  const digest = isBarbadosMonday()
+    ? await sendDigestEmail(7)
+    : { status: "skipped", reason: "not_barbados_monday" };
   log("crawler_digest_finished", digest);
 }
 

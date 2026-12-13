@@ -29,6 +29,7 @@ import {
 import { selectWeeklyShortlist } from "../lib/weekly-shortlist.js";
 import { evaluateCrawlerEligibility } from "../lib/crawler-eligibility.js";
 import { deriveSourceHealth } from "../lib/source-health.js";
+import { calculateTenderQualityMetrics } from "../lib/tender-quality-metrics.js";
 
 const router = Router();
 
@@ -330,6 +331,19 @@ router.get("/discovered-tenders/overview", async (_req, res) => {
   });
 });
 
+router.get("/tender-intelligence/quality-metrics", async (_req, res) => {
+  const since = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000);
+  const items = await db
+    .select({
+      status: discoveredTendersTable.status,
+      recommendation: discoveredTendersTable.recommendation,
+      rawData: discoveredTendersTable.rawData,
+    })
+    .from(discoveredTendersTable)
+    .where(gte(discoveredTendersTable.createdAt, since));
+  res.json(calculateTenderQualityMetrics(items));
+});
+
 router.get("/discovered-tenders", async (req, res) => {
   const status = req.query.status as string | undefined;
   const minScore = req.query.minScore ? Number(req.query.minScore) : undefined;
@@ -360,9 +374,45 @@ router.get("/discovered-tenders/:id", async (req, res) => {
 
 router.patch("/discovered-tenders/:id", async (req, res) => {
   const id = Number(req.params.id);
-  const { status } = req.body as { status?: string };
+  const { status, dismissalReason } = req.body as { status?: string; dismissalReason?: string };
+  const allowedStatuses = new Set(["new", "saved", "dismissed"]);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid discovery id" });
+    return;
+  }
+  if (status && !allowedStatuses.has(status)) {
+    res.status(400).json({ error: "Invalid discovery status" });
+    return;
+  }
+  const allowedDismissalReasons = new Set([
+    "not_relevant", "individual_expert", "outside_geography", "deadline_passed",
+    "scope_unclear", "other",
+  ]);
+  if (status === "dismissed" && (!dismissalReason || !allowedDismissalReasons.has(dismissalReason))) {
+    res.status(400).json({ error: "A valid dismissal reason is required" });
+    return;
+  }
+  const [existing] = await db.select({ rawData: discoveredTendersTable.rawData })
+    .from(discoveredTendersTable)
+    .where(eq(discoveredTendersTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (status) updates.status = status;
+  if (status === "dismissed" && dismissalReason) {
+    const rawData = existing.rawData && typeof existing.rawData === "object" && !Array.isArray(existing.rawData)
+      ? existing.rawData as Record<string, unknown>
+      : {};
+    const previousFeedback = rawData.feedback && typeof rawData.feedback === "object"
+      ? rawData.feedback as Record<string, unknown>
+      : {};
+    updates.rawData = {
+      ...rawData,
+      feedback: { ...previousFeedback, reason: dismissalReason, recordedAt: new Date().toISOString() },
+    };
+  }
   const [updated] = await db
     .update(discoveredTendersTable)
     .set(updates)
@@ -406,7 +456,7 @@ router.post("/discovered-tenders/:id/promote", async (req, res) => {
       });
       return;
     }
-    const result = await promoteDiscoveredTender(id);
+    const result = await promoteDiscoveredTender(id, "new", { humanAccepted: true });
     res.json(result);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "NOT_FOUND") {

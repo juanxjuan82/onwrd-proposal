@@ -31,6 +31,9 @@ As checked on 2026-11-17 (from a different network than Replit):
 - OECS (`www.oecs.int/en/work-with-us/procurements/current-tenders`): robots.txt permits the listing and it returns titles, but every tender document (`.../download`, `.../viewdocument/`) redirects to a login page. Titles only, no scope — not worth an adapter unless an account/feed is arranged.
 - Bahamas e-procurement (`bahamas.bonfirehub.com`): robots.txt is `Disallow: /`. Do not crawl.
 
+As checked on 2026-12-13:
+- Barbados Bonfire Hub (`gov-bb.bonfirehub.com`) and Bahamas Bonfire Hub (`bahamas.bonfirehub.com`) both return `Disallow: /` in `robots.txt`. Do not crawl their pages or alternate data endpoints; wait for an official permitted feed or access path.
+
 **External IDs:** build them with `stableExternalId()` in `crawlers/dedup.ts` (full hash of the notice URL). Never truncate an encoded URL/title — a 16-char base64 slice keeps only 12 characters (`https://www.`), and the crawl loop treats a matching externalId as an existing record, so later notices were dropped as duplicates.
 
 As checked on 2026-11-20 (live runs of every unblocked adapter):

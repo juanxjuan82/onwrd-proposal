@@ -55,6 +55,13 @@ const CORE_SERVICE_KEYWORDS = [
   "community management", "email marketing", "influencer",
   "media strategy", "media plan", "communications plan",
   "promotional materials", "marketing services", "marketing strategy",
+  "marketing and communications", "media and marketing",
+  "social advertising", "social media advertising", "paid social advertising",
+  "communications management", "communication management",
+  "print advertising", "print media campaign", "print production services",
+  "television advertising campaign", "television campaign", "tv advertising campaign",
+  "photography services", "videography services", "multimedia campaign",
+  "multimedia production services", "public-facing website", "website design and development",
 ];
 
 // Adjacent / partially relevant services

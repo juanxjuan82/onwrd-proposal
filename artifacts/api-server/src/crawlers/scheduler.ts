@@ -152,6 +152,7 @@ export async function sendDigestEmail(windowDays = 7): Promise<DigestSendResult>
       }).join("");
 
     const today = new Date().toLocaleDateString("en-US", {
+      timeZone: "America/Barbados",
       weekday: "long", year: "numeric", month: "long", day: "numeric",
     });
 
@@ -235,7 +236,7 @@ export async function sendDigestEmail(windowDays = 7): Promise<DigestSendResult>
       throw new Error(`Resend error: ${JSON.stringify(error)}`);
     } else {
       console.log(`[digest email] Sent to ${emails.length} recipient(s): ${emails.join(", ")}`);
-      return { status: "sent", recipientCount: emails.length, actionableCount: actionableTenders.length };
+      return { status: "sent", recipientCount: emails.length, actionableCount: shortlist.length };
     }
   } catch (err) {
     console.error("[digest email] failed:", err);
@@ -264,13 +265,64 @@ export async function abandonExpiredDrafts(): Promise<number> {
   return abandoned.length;
 }
 
-function millisecondsUntilNextWeeklyDigest(now = new Date()): number {
-  const next = new Date(now);
-  const daysUntilMonday = (8 - next.getDay()) % 7;
-  next.setDate(next.getDate() + daysUntilMonday);
-  next.setHours(7, 0, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 7);
-  return next.getTime() - now.getTime();
+const DIGEST_TIME_ZONE = "America/Barbados";
+
+function getBarbadosDateParts(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: DIGEST_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return {
+    year: value("year"),
+    month: value("month"),
+    day: value("day"),
+    hour: value("hour"),
+    minute: value("minute"),
+    second: value("second"),
+    weekday: new Intl.DateTimeFormat("en-US", {
+      timeZone: DIGEST_TIME_ZONE,
+      weekday: "short",
+    }).format(date),
+  };
+}
+
+function localBarbadosTimeToUtc(year: number, month: number, day: number, hour: number): number {
+  const desiredLocalAsUtc = Date.UTC(year, month - 1, day, hour);
+  let guess = desiredLocalAsUtc;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const local = getBarbadosDateParts(new Date(guess));
+    const representedAsUtc = Date.UTC(
+      local.year, local.month - 1, local.day, local.hour, local.minute, local.second,
+    );
+    guess += desiredLocalAsUtc - representedAsUtc;
+  }
+  return guess;
+}
+
+export function isBarbadosMonday(date = new Date()): boolean {
+  return getBarbadosDateParts(date).weekday === "Mon";
+}
+
+export function millisecondsUntilNextWeeklyDigest(now = new Date()): number {
+  const localNow = getBarbadosDateParts(now);
+  const localCalendarDate = new Date(Date.UTC(localNow.year, localNow.month - 1, localNow.day));
+  let daysUntilMonday = (8 - localCalendarDate.getUTCDay()) % 7;
+  if (daysUntilMonday === 0 && localNow.hour >= 7) daysUntilMonday = 7;
+  localCalendarDate.setUTCDate(localCalendarDate.getUTCDate() + daysUntilMonday);
+  const target = localBarbadosTimeToUtc(
+    localCalendarDate.getUTCFullYear(),
+    localCalendarDate.getUTCMonth() + 1,
+    localCalendarDate.getUTCDate(),
+    7,
+  );
+  return Math.max(0, target - now.getTime());
 }
 
 /**
@@ -302,18 +354,16 @@ export function startFallbackScheduler(): void {
       event: "fallback_abandoned_drafts_failed",
       error: error instanceof Error ? error.message : String(error),
     })));
-  // Preserve the old weekday 08:00 crawl and hourly cleanup cadence without
-  // introducing a second scheduler dependency.
+  // Preserve daily crawling and hourly cleanup without introducing a second
+  // scheduler dependency.
   const now = new Date();
   const next = new Date(now);
   next.setHours(8, 0, 0, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
   const delay = next.getTime() - now.getTime();
   setTimeout(() => {
-    if (new Date().getDay() >= 1 && new Date().getDay() <= 5) void run();
-    setInterval(() => {
-      if (new Date().getDay() >= 1 && new Date().getDay() <= 5) void run();
-    }, 24 * 60 * 60 * 1000);
+    void run();
+    setInterval(() => void run(), 24 * 60 * 60 * 1000);
   }, delay);
   const scheduleWeeklyDigest = () => {
     setTimeout(() => {

@@ -292,6 +292,9 @@ function keywordScore(opp: TenderOpportunity): ScoringResult {
     "pr ", "rebranding", "destination marketing", "tourism marketing",
     "awareness campaign", "visibility campaign", "community engagement",
     "stakeholder communications", "digital communications",
+    "print advertising", "social advertising", "communications management",
+    "public-facing website", "multimedia", "videography", "photography",
+    "television advertising", "media and marketing",
   ];
   if (!marketingGate.some((kw) => text.includes(kw))) {
     const { geographyScore, geoRegion } = computeGeoScore(opp.country, text);
@@ -350,6 +353,8 @@ function keywordScore(opp: TenderOpportunity): ScoringResult {
     "public relations", "media relations", "media campaign", "media strategy",
     "communications campaign", "communications strategy",
     "marketing campaign", "marketing strategy", "brand strategy", "brand identity",
+    "social media advertising", "paid social advertising", "television advertising campaign",
+    "communications management", "media and marketing", "print advertising",
   ];
   const highSignals = [
     "communication strategy", "rebranding", "advertising", "pr campaign",
@@ -363,6 +368,9 @@ function keywordScore(opp: TenderOpportunity): ScoringResult {
     "public awareness", "awareness campaign", "community engagement",
     "stakeholder engagement", "behavior change", "outreach", "sensitization",
     "social mobilization", "advocacy", "knowledge dissemination", "visibility campaign",
+    "print production services", "public-facing website", "website design and development",
+    "multimedia campaign", "multimedia production services", "videography services",
+    "photography services", "television campaign", "tv advertising campaign",
   ];
   const mediumSignals = [
     "consulting", "advisory", "strategic communications",

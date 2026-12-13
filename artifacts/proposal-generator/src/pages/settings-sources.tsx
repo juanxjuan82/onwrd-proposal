@@ -114,10 +114,21 @@ interface DigestSettings {
   enabled: boolean;
 }
 
+interface QualityMetrics {
+  windowDays: number;
+  discovered: number;
+  actionable: number;
+  accepted: number;
+  dismissed: number;
+  acceptanceRate: number;
+  acceptedPerWeek: number;
+  dismissalReasons: Record<string, number>;
+}
+
 export default function SettingsSources() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"sources" | "scoring" | "runs" | "digest" | "profiles">("sources");
+  const [tab, setTab] = useState<"sources" | "scoring" | "runs" | "digest" | "profiles" | "quality">("sources");
   const [newEmail, setNewEmail] = useState("");
   const [editSourceId, setEditSourceId] = useState<number | null>(null);
   const [editSourceData, setEditSourceData] = useState<{name: string, url: string, adapterType: string, browserEnabled: boolean}>({name: "", url: "", adapterType: "", browserEnabled: false});
@@ -152,6 +163,17 @@ export default function SettingsSources() {
       return r.json();
     },
     enabled: tab === "runs",
+  });
+
+  const { data: qualityMetrics, isLoading: qualityMetricsLoading } = useQuery<QualityMetrics>({
+    queryKey: ["tender-quality-metrics"],
+    queryFn: async () => {
+      const r = await fetch(`${BASE}/api/tender-intelligence/quality-metrics`);
+      if (!r.ok) throw new Error("Failed to load quality metrics");
+      return r.json();
+    },
+    enabled: tab === "quality",
+    refetchInterval: 60000,
   });
 
   const { data: profiles = [] } = useQuery<SearchProfile[]>({
@@ -379,6 +401,7 @@ export default function SettingsSources() {
     { value: "scoring",  label: "Scoring" },
     { value: "profiles", label: "Search Profiles" },
     { value: "digest",   label: "Email Digest" },
+    { value: "quality",  label: "Quality Scorecard" },
     { value: "runs",     label: "Run History" },
   ] as const;
 
@@ -557,6 +580,50 @@ export default function SettingsSources() {
         </div>
       )}
 
+      {tab === "quality" && (
+        <section className="space-y-4" aria-labelledby="quality-scorecard-title">
+          <div>
+            <h2 id="quality-scorecard-title" className="text-lg font-semibold text-white">Last 28 days</h2>
+            <p className="text-sm text-muted-foreground">Acceptance counts only leads a person explicitly saved or promoted.</p>
+          </div>
+          {qualityMetricsLoading || !qualityMetrics ? (
+            <Skeleton className="h-24 w-full" />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  ["Accepted per week", qualityMetrics.acceptedPerWeek.toFixed(2)],
+                  ["Accepted", qualityMetrics.accepted],
+                  ["Actionable", qualityMetrics.actionable],
+                  ["Acceptance rate", `${Math.round(qualityMetrics.acceptanceRate * 100)}%`],
+                ].map(([label, value]) => (
+                  <div key={label} data-testid={`quality-metric-${String(label).toLowerCase().replaceAll(" ", "-")}`} className="rounded-lg border border-border bg-card p-4">
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <p className="mt-1 text-2xl font-semibold text-white">{value}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="font-medium text-white">Dismissal reasons</h3>
+                {Object.keys(qualityMetrics.dismissalReasons).length === 0 ? (
+                  <p className="mt-2 text-sm text-muted-foreground">No dismissals recorded in this window.</p>
+                ) : (
+                  <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+                    {Object.entries(qualityMetrics.dismissalReasons)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([reason, count]) => (
+                        <li key={reason} className="flex justify-between gap-3">
+                          <span>{reason.replaceAll("_", " ")}</span><span>{count}</span>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
       {tab === "profiles" && (
         <div className="space-y-3">
           {profiles.map((p) => (
@@ -691,7 +758,7 @@ export default function SettingsSources() {
               <div>
                 <p className="text-xs font-medium text-emerald-400 uppercase tracking-wide mb-2">High <span className="text-muted-foreground normal-case font-normal">(+5 pts each)</span></p>
                 <div className="flex flex-wrap gap-1.5">
-                  {["rebranding","advertising","pr campaign","creative services","content strategy","copywriting","storytelling","messaging","tourism","destination marketing","hospitality","social media","digital marketing","digital campaign","video production","multimedia","graphic design","awareness campaign","community engagement","stakeholder engagement","outreach","advocacy","visibility campaign"].map((kw) => (
+                  {["rebranding","advertising","print advertising","social media advertising","paid social advertising","pr campaign","creative services","content strategy","copywriting","storytelling","messaging","tourism","destination marketing","hospitality","social media","digital marketing","digital campaign","public-facing website","website design and development","video production","multimedia campaign","videography services","photography services","television advertising campaign","media and marketing","communications management","graphic design","awareness campaign","community engagement","stakeholder engagement","outreach","advocacy","visibility campaign"].map((kw) => (
                     <span key={kw} className="px-2 py-0.5 rounded-full bg-emerald-900/20 text-emerald-400 text-xs border border-emerald-900/40">{kw}</span>
                   ))}
                 </div>

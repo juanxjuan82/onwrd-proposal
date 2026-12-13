@@ -20,6 +20,7 @@ import { computeInjectionWarning } from "./prompt-safety.js";
 export async function promoteDiscoveredTender(
   discoveredTenderId: number,
   destination: "new" | "reviewing" = "new",
+  options: { humanAccepted?: boolean } = {},
 ): Promise<{ opportunityId: number }> {
   type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
   return db.transaction(async (tx: DbTx) => {
@@ -52,6 +53,11 @@ export async function promoteDiscoveredTender(
 
     // Idempotent: already promoted
     if (row.opportunity_id !== null) {
+      if (options.humanAccepted) {
+        await tx.update(discoveredTendersTable)
+          .set({ status: "saved", updatedAt: new Date() })
+          .where(eq(discoveredTendersTable.id, discoveredTenderId));
+      }
       return { opportunityId: row.opportunity_id };
     }
 
@@ -84,7 +90,11 @@ export async function promoteDiscoveredTender(
 
     await tx
       .update(discoveredTendersTable)
-      .set({ opportunityId: opportunity.id, updatedAt: new Date() })
+      .set({
+        opportunityId: opportunity.id,
+        ...(options.humanAccepted ? { status: "saved" } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(discoveredTendersTable.id, discoveredTenderId));
 
     return { opportunityId: opportunity.id };

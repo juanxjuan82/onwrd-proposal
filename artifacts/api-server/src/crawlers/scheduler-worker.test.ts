@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { escapeHtml, getDigestAppBase, runScheduledCrawl, abandonExpiredDrafts } from "./scheduler.js";
+import {
+  escapeHtml,
+  getDigestAppBase,
+  runScheduledCrawl,
+  abandonExpiredDrafts,
+  isBarbadosMonday,
+  millisecondsUntilNextWeeklyDigest,
+} from "./scheduler.js";
 
 test("HTTP server does not start the production scheduler", () => {
   const serverSource = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
@@ -33,4 +40,12 @@ test("digest HTML escaping protects crawler-controlled text", () => {
     escapeHtml(`<script>alert("x")</script> & 'quoted'`),
     "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;quoted&#39;",
   );
+});
+
+test("weekly digest cadence uses Monday at 07:00 Barbados time", () => {
+  const mondayBeforeSevenBarbados = new Date("2026-12-14T10:00:00.000Z");
+  const mondayAfterSevenBarbados = new Date("2026-12-14T12:00:00.000Z");
+  assert.equal(isBarbadosMonday(mondayBeforeSevenBarbados), true);
+  assert.equal(millisecondsUntilNextWeeklyDigest(mondayBeforeSevenBarbados), 60 * 60 * 1000);
+  assert.equal(millisecondsUntilNextWeeklyDigest(mondayAfterSevenBarbados), 6 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000);
 });

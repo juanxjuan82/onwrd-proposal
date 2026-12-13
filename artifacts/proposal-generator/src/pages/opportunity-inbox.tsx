@@ -52,6 +52,15 @@ const STATUS_FILTERS = [
   { value: "dismissed", label: "Dismissed" },
 ];
 
+const DISMISSAL_REASONS = [
+  { value: "not_relevant", label: "Not relevant to our services" },
+  { value: "individual_expert", label: "Individual expert or staff role" },
+  { value: "outside_geography", label: "Outside our service geography" },
+  { value: "deadline_passed", label: "Deadline passed or notice cancelled" },
+  { value: "scope_unclear", label: "Scope is unclear or incomplete" },
+  { value: "other", label: "Other" },
+] as const;
+
 const GEO_FILTERS = [
   { value: "all", label: "All Regions" },
   { value: "bahamas", label: "🇧🇸 Bahamas" },
@@ -117,6 +126,8 @@ export default function OpportunityInbox() {
   const [geoFilter, setGeoFilter] = useState("all");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [startingBid, setStartingBid] = useState<number | null>(null);
+  const [pendingDismissId, setPendingDismissId] = useState<number | null>(null);
+  const [dismissalReason, setDismissalReason] = useState("");
 
   const { data: rawItems = [], isLoading, isFetching } = useQuery<DiscoveredTender[]>({
     queryKey: ["discovered-tenders", statusFilter],
@@ -145,16 +156,20 @@ export default function OpportunityInbox() {
     : rawItems.filter((i) => i.geoRegion === geoFilter);
 
   const updateStatus = useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) => {
+    mutationFn: async ({ id, status, dismissalReason }: { id: number; status: string; dismissalReason?: string }) => {
       const r = await fetch(`${BASE}/api/discovered-tenders/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...(dismissalReason ? { dismissalReason } : {}) }),
       });
       if (!r.ok) throw new Error("Failed to update");
       return r.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["discovered-tenders"] }),
+    onSuccess: () => {
+      setPendingDismissId(null);
+      setDismissalReason("");
+      qc.invalidateQueries({ queryKey: ["discovered-tenders"] });
+    },
     onError: () => toast({ title: "Update failed", variant: "destructive" }),
   });
 
@@ -385,7 +400,12 @@ export default function OpportunityInbox() {
                         </button>
                         <button
                           title="Dismiss"
-                          onClick={(e) => { e.stopPropagation(); updateStatus.mutate({ id: item.id, status: "dismissed" }); }}
+                          data-testid={`button-dismiss-${item.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDismissId(pendingDismissId === item.id ? null : item.id);
+                            setDismissalReason("");
+                          }}
                           className="p-1.5 rounded hover:bg-red-900/30 text-red-400 transition-colors"
                         >
                           <X className="w-4 h-4" />
@@ -395,6 +415,42 @@ export default function OpportunityInbox() {
                   </div>
                 </div>
               </div>
+
+              {pendingDismissId === item.id && (
+                <div
+                  className="px-4 pb-4 flex flex-col sm:flex-row gap-2 sm:items-center"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <label htmlFor={`dismiss-reason-${item.id}`} className="text-xs text-muted-foreground">
+                    Why are you dismissing this lead?
+                  </label>
+                  <select
+                    id={`dismiss-reason-${item.id}`}
+                    data-testid={`select-dismiss-reason-${item.id}`}
+                    className="rounded border border-border bg-background px-2 py-1 text-xs text-white"
+                    value={dismissalReason}
+                    onChange={(e) => setDismissalReason(e.target.value)}
+                  >
+                    <option value="">Select a reason</option>
+                    {DISMISSAL_REASONS.map((reason) => (
+                      <option key={reason.value} value={reason.value}>{reason.label}</option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    data-testid={`button-confirm-dismiss-${item.id}`}
+                    disabled={!dismissalReason || updateStatus.isPending}
+                    onClick={() => updateStatus.mutate({
+                      id: item.id,
+                      status: "dismissed",
+                      dismissalReason,
+                    })}
+                  >
+                    Confirm dismissal
+                  </Button>
+                </div>
+              )}
 
               {expanded === item.id && (
                 <div className="px-4 pb-4 border-t border-border/50 pt-3 space-y-3">
@@ -468,7 +524,11 @@ export default function OpportunityInbox() {
                     )}
                     {item.status !== "dismissed" && (
                       <button
-                        onClick={() => updateStatus.mutate({ id: item.id, status: "dismissed" })}
+                        data-testid={`button-dismiss-expanded-${item.id}`}
+                        onClick={() => {
+                          setPendingDismissId(pendingDismissId === item.id ? null : item.id);
+                          setDismissalReason("");
+                        }}
                         className="inline-flex items-center gap-1.5 text-xs text-red-400 hover:underline"
                       >
                         <X className="w-3.5 h-3.5" />

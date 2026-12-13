@@ -79,6 +79,25 @@ const CORE_SERVICE_PHRASES: string[] = [
   "social media management",
   "social media campaign",
   "social media content",
+  "social advertising",
+  "social media advertising",
+  "paid social advertising",
+  "social media ad campaign",
+  "communications management",
+  "communication management",
+  "media and marketing",
+  "marketing and communications",
+  "media planning and buying",
+  "print advertising",
+  "print media campaign",
+  "print production services",
+  "television advertising campaign",
+  "television campaign",
+  "tv advertising campaign",
+  "photography services",
+  "videography services",
+  "multimedia campaign",
+  "multimedia production services",
   "digital marketing",
   "digital communications",
   "digital campaign",
@@ -116,6 +135,8 @@ const CORE_SERVICE_PHRASES: string[] = [
   "web design",
   "website design",
   "website development",
+  "public-facing website",
+  "website design and development",
   "publication design",
   // ── International procurement / development-sector synonyms ──────────────
   // These are how World Bank, UNDP, IDB, CDB, etc. describe the same services
@@ -258,7 +279,20 @@ const HARD_NEGATIVE_PHRASES: string[] = [
   "disposal of assets", "disposal of vehicles",
   // Procurement formalities (not services)
   "contract award notice", "award notice",
+  "cancellation notice", "notice of cancellation",
+  "cancelled tender", "canceled tender",
+  "cancelled solicitation", "canceled solicitation",
+  "withdrawn solicitation", "withdrawn tender",
   "vendor registration", "supplier registration",
+];
+
+const CANCELLED_NOTICE_PHRASES = [
+  "cancellation notice", "notice of cancellation",
+  "cancelled tender", "canceled tender",
+  "tender cancelled", "tender canceled",
+  "cancelled solicitation", "canceled solicitation",
+  "cancelled procurement", "canceled procurement",
+  "procurement cancelled", "procurement canceled",
 ];
 
 // ── Boilerplate stub patterns ─────────────────────────────────────────────────
@@ -351,6 +385,21 @@ export function evaluateCrawlerEligibility(discovery: EligibilityInput): Eligibi
   // 2. SKIP recommendation → raw_only
   if (discovery.recommendation === "SKIP") {
     rejectionReasons.push("Recommendation is SKIP — relevance gate not met");
+  }
+
+  const cancellationMatches = matchAll(
+    `${discovery.title} ${discovery.description.slice(0, 300)}`,
+    CANCELLED_NOTICE_PHRASES,
+  );
+  if (cancellationMatches.length > 0) {
+    return {
+      eligible: false,
+      destination: "raw_only",
+      contentQuality: classifyContentQuality(discovery.description, discovery.title),
+      positiveSignals: [],
+      negativeSignals: cancellationMatches,
+      rejectionReasons: [`Cancelled procurement notice (matched: "${cancellationMatches[0]}")`],
+    };
   }
 
   // 2b. Individual-hire notices → always raw_only, no deliverable-count override.

@@ -444,3 +444,46 @@ describe("filterActionableDigestTenders", () => {
     );
   });
 });
+
+describe("expanded ONWRD service coverage and exclusions", () => {
+  const deadline = new Date(Date.now() + 30 * 86_400_000);
+  const phrases = [
+    "print advertising", "social media advertising", "public-facing website",
+    "multimedia campaign", "videography services", "photography services",
+    "television advertising campaign", "media and marketing", "communications management",
+  ];
+
+  for (const phrase of phrases) {
+    test(`recognizes ${phrase}`, () => {
+      const result = evaluateCrawlerEligibility({
+        title: phrase,
+        description:
+          `${phrase}. The agency will develop the approach, create deliverables, run the campaign, ` +
+          "coordinate stakeholders, and report measurable outcomes for the client.",
+        recommendation: PURSUE,
+        deadline,
+      });
+      assert.equal(result.eligible, true, result.rejectionReasons.join("; "));
+    });
+  }
+
+  test("rejects cancelled notices despite a core-service phrase", () => {
+    const result = evaluateCrawlerEligibility({
+      title: "Cancellation notice: communications management services",
+      description: "This procurement is cancelled and submissions will not be accepted.",
+      recommendation: PURSUE,
+      deadline,
+    });
+    assert.equal(result.eligible, false);
+  });
+
+  test("rejects individual expert assignments", () => {
+    const result = evaluateCrawlerEligibility({
+      title: "Individual expert for social media advertising",
+      description: "An individual expert will manage social media advertising and report outcomes.",
+      recommendation: PURSUE,
+      deadline,
+    });
+    assert.equal(result.eligible, false);
+  });
+});
