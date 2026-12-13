@@ -2,13 +2,13 @@ import { runCrawler, seedDefaultSources, seedDefaultSearchProfiles } from "./ind
 import { Resend } from "resend";
 import { db } from "@workspace/db";
 import { discoveredTendersTable, tenderDigestSettingsTable, intakeDraftsTable } from "@workspace/db";
-import { eq, and, inArray, isNotNull, lt, desc } from "drizzle-orm";
+import { eq, and, inArray, gte, lt, desc } from "drizzle-orm";
 import {
   DEFAULT_DIGEST_RECIPIENTS,
   parseDigestRecipients,
   shouldUpgradeLegacyRecipients,
 } from "../lib/digest-settings.js";
-import { filterActionableDigestTenders } from "../lib/digest-eligibility.js";
+import { selectWeeklyShortlist } from "../lib/weekly-shortlist.js";
 
 export type DigestSendResult =
   | { status: "sent"; recipientCount: number; actionableCount: number }
@@ -77,7 +77,7 @@ export function getDigestAppBase(): string {
     : "";
 }
 
-export async function sendDigestEmail(_newCount: number): Promise<DigestSendResult> {
+export async function sendDigestEmail(windowDays = 7): Promise<DigestSendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { status: "skipped", reason: "missing_api_key" };
 
@@ -86,22 +86,21 @@ export async function sendDigestEmail(_newCount: number): Promise<DigestSendResu
   if (emails.length === 0) return { status: "skipped", reason: "no_recipients" };
 
   try {
-    // All current actionable opportunities — not limited to last 24 h
+    const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
     const allTenders = await db
       .select()
       .from(discoveredTendersTable)
       .where(and(
+        gte(discoveredTendersTable.createdAt, since),
         eq(discoveredTendersTable.status, "new"),
-        isNotNull(discoveredTendersTable.opportunityId),
         inArray(discoveredTendersTable.recommendation, ["PURSUE", "CONSIDER"]),
       ))
       .orderBy(desc(discoveredTendersTable.fitScore));
-    const actionableTenders = filterActionableDigestTenders(allTenders);
+    const { pursue, consider } = selectWeeklyShortlist(allTenders);
 
-    const pursue = actionableTenders.filter((t) => t.recommendation === "PURSUE");
-    const consider = actionableTenders.filter((t) => t.recommendation === "CONSIDER");
+    const shortlist = [...pursue, ...consider];
 
-    if (actionableTenders.length === 0) {
+    if (shortlist.length === 0) {
       console.log("[digest email] No opportunities to report — skipping send.");
       return { status: "skipped", reason: "no_actionable_records" };
     }
@@ -120,7 +119,7 @@ export async function sendDigestEmail(_newCount: number): Promise<DigestSendResu
     const isBahamasEntry = (t: (typeof allTenders)[number]) =>
       (t.country ?? "").toLowerCase().includes("bahamas");
     const bahamasCount   = [...pursue, ...consider].filter(isBahamasEntry).length;
-     const bahamasTracked = actionableTenders.filter(isBahamasEntry).length;
+    const bahamasTracked = shortlist.filter(isBahamasEntry).length;
 
     const appBase = getDigestAppBase();
     const inboxUrl = `${appBase}/inbox`;
@@ -212,8 +211,8 @@ export async function sendDigestEmail(_newCount: number): Promise<DigestSendResu
     </div>` : ""}
 
     <div style="background:#111;border:1px solid #1f1f1f;border-radius:10px;padding:16px 20px;font-size:13px;color:#666">
-      <strong style="color:#888">About this digest</strong><br/>
-      Bahamas opportunities are highlighted and sorted to the top. The digest runs every weekday at 08:00 and scans sources including Bahamas Gov, World Bank, and Caribbean procurement portals. ${bahamasTracked} Bahamas tenders currently tracked — ${bahamasCount > 0 ? `${bahamasCount} actionable` : "none actionable yet"}.
+      <strong style="color:#888">About this weekly shortlist</strong><br/>
+      The Monday email shows up to three recent leads that pass the live eligibility gate. ${bahamasTracked} Bahamas leads are included.
     </div>
   </div>
 
@@ -228,7 +227,7 @@ export async function sendDigestEmail(_newCount: number): Promise<DigestSendResu
     const { error } = await resend.emails.send({
       from: fromAddress,
       to: emails,
-      subject: `[ONWRD] ${pursue.length} to pursue, ${consider.length} to consider — Tender Digest ${new Date().toLocaleDateString()}`,
+      subject: `[ONWRD] Weekly RFP shortlist — ${pursue.length} pursue, ${consider.length} consider`,
       html,
     });
 
@@ -265,6 +264,15 @@ export async function abandonExpiredDrafts(): Promise<number> {
   return abandoned.length;
 }
 
+function millisecondsUntilNextWeeklyDigest(now = new Date()): number {
+  const next = new Date(now);
+  const daysUntilMonday = (8 - next.getDay()) % 7;
+  next.setDate(next.getDate() + daysUntilMonday);
+  next.setHours(7, 0, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 7);
+  return next.getTime() - now.getTime();
+}
+
 /**
  * Compatibility safety net for deployments created before the worker is
  * configured. It is deliberately opt-out only through the dedicated-worker
@@ -281,8 +289,6 @@ export function startFallbackScheduler(): void {
       if (result.successfulSources.length === 0) {
         throw new Error(`No crawler source succeeded; failed=${result.failedSources.join(",") || "unknown"}`);
       }
-      const digest = await sendDigestEmail(result.newItems);
-      console.log(JSON.stringify({ event: "fallback_digest_finished", ...digest }));
     } catch (error) {
       console.error(JSON.stringify({
         event: "fallback_crawler_failed",
@@ -309,6 +315,14 @@ export function startFallbackScheduler(): void {
       if (new Date().getDay() >= 1 && new Date().getDay() <= 5) void run();
     }, 24 * 60 * 60 * 1000);
   }, delay);
+  const scheduleWeeklyDigest = () => {
+    setTimeout(() => {
+      void sendDigestEmail(7).then((digest) => {
+        console.log(JSON.stringify({ event: "fallback_weekly_digest_finished", ...digest }));
+      }).finally(scheduleWeeklyDigest);
+    }, millisecondsUntilNextWeeklyDigest());
+  };
+  scheduleWeeklyDigest();
   setInterval(() => void cleanup(), 60 * 60 * 1000);
-  console.warn("[tender-fallback] Dedicated worker is not enabled; in-process production fallback active.");
+  console.warn("[tender-fallback] Dedicated worker is not enabled; weekday crawls and Monday weekly digest are active.");
 }

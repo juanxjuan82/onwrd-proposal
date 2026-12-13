@@ -204,4 +204,18 @@ describe("calcCompleteness", () => {
     });
     assert.strictEqual(missingFields.length, 0);
   });
+
+  it("does not treat an agency name as evidence of marketing scope", () => {
+    const result = scoreTender({
+      title: "Supply and delivery of soil moisture sensors",
+      agency: "Barbados Agricultural Development & Marketing Corporation",
+      category: "Government Procurement",
+      description: "Supply and delivery of five soil moisture sensors.",
+      deadline: new Date(Date.now() + 30 * 86_400_000),
+    });
+    assert.ok(
+      result.fitLevel === "weak" || result.fitLevel === "no_bid",
+      `Expected weak/no_bid, got ${result.fitLevel} (${result.fitScore})`,
+    );
+  });
 });

@@ -7,7 +7,7 @@ import {
   tenderSearchProfilesTable,
   tenderDigestSettingsTable,
 } from "@workspace/db";
-import { eq, desc, and, gte, inArray, isNotNull, count, sql } from "drizzle-orm";
+import { eq, desc, and, gte, inArray, count, sql } from "drizzle-orm";
 import {
   runCrawler,
   rescoreWithKeywords,
@@ -26,7 +26,7 @@ import {
   shouldUpgradeLegacyRecipients,
   validateDigestRecipients,
 } from "../lib/digest-settings.js";
-import { filterActionableDigestTenders } from "../lib/digest-eligibility.js";
+import { selectWeeklyShortlist } from "../lib/weekly-shortlist.js";
 import { evaluateCrawlerEligibility } from "../lib/crawler-eligibility.js";
 import { deriveSourceHealth } from "../lib/source-health.js";
 
@@ -500,20 +500,17 @@ router.post("/tender-digest-settings/test", async (req, res) => {
     return;
   }
   try {
-    // Pull all PURSUE + CONSIDER tenders for sample digest
+    // Use the same eligibility-filtered shortlist as the scheduled weekly email.
     const allTenders = await db
       .select()
       .from(discoveredTendersTable)
       .where(and(
         eq(discoveredTendersTable.status, "new"),
-        isNotNull(discoveredTendersTable.opportunityId),
         inArray(discoveredTendersTable.recommendation, ["PURSUE", "CONSIDER"]),
       ))
       .orderBy(desc(discoveredTendersTable.fitScore));
-    const actionableTenders = filterActionableDigestTenders(allTenders);
-
-    const pursue = actionableTenders.filter((t) => t.recommendation === "PURSUE");
-    const consider = actionableTenders.filter((t) => t.recommendation === "CONSIDER");
+    const { pursue, consider } = selectWeeklyShortlist(allTenders);
+    const shortlist = [...pursue, ...consider];
 
     // Sort: Bahamas first, then by fitScore desc
     const sortBahamasFirst = (list: typeof allTenders) =>
@@ -530,7 +527,7 @@ router.post("/tender-digest-settings/test", async (req, res) => {
     const isBahamasEntry = (t: (typeof allTenders)[number]) =>
       (t.country ?? "").toLowerCase().includes("bahamas");
     const bahamasCount = [...pursue, ...consider].filter(isBahamasEntry).length;
-    const bahamasTracked = actionableTenders.filter(isBahamasEntry).length;
+    const bahamasTracked = shortlist.filter(isBahamasEntry).length;
 
     const { Resend } = await import("resend");
     const resend = new Resend(apiKey);
@@ -640,8 +637,8 @@ router.post("/tender-digest-settings/test", async (req, res) => {
     </table>` : ""}
 
     <div style="background:#111;border:1px solid #1f1f1f;border-radius:10px;padding:16px 20px;font-size:13px;color:#666">
-      <strong style="color:#888">About this digest</strong><br/>
-      Bahamas opportunities are highlighted and sorted to the top. The daily digest runs at 06:00 and scans sources including Bahamas Gov, World Bank, IDB, CDB, and Caribbean Tourism Organisation. ${bahamasTracked} Bahamas tenders currently tracked — ${bahamasCount > 0 ? `${bahamasCount} actionable` : "none actionable yet (current postings are infrastructure/IT)"}.
+      <strong style="color:#888">About this weekly shortlist</strong><br/>
+      The Monday email shows up to three leads that pass the live eligibility gate. Strong title-only matches may be included for human review, but are not automatically promoted. ${bahamasTracked} Bahamas leads in this shortlist.
     </div>
   </div>
 

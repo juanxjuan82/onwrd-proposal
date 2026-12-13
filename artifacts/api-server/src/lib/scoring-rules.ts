@@ -167,15 +167,18 @@ export function calcCompleteness(input: TenderScoringInput): {
 // ── Main scoring function ─────────────────────────────────────────────────────
 
 export function scoreTender(input: TenderScoringInput): ScoringResult {
-  const corpus = [
-    input.title, input.agency, input.category,
+  // Service fit must come from the notice, not an agency/category label that
+  // may contain words such as "Marketing" without describing the procurement.
+  const serviceCorpus = [
+    input.title,
     input.description, input.rawText ?? "",
   ].join(" ");
+  const geographyCorpus = [serviceCorpus, input.agency, input.category].join(" ");
 
   const flags: string[] = [];
 
   // ── 0. Employment override ───────────────────────────────────────────────────
-  if (hasAny(corpus, EMPLOYMENT_KEYWORDS)) {
+  if (hasAny(serviceCorpus, EMPLOYMENT_KEYWORDS)) {
     const { score: cs, missingFields } = calcCompleteness(input);
     return {
       fitScore: 0,
@@ -196,9 +199,9 @@ export function scoreTender(input: TenderScoringInput): ScoringResult {
   );
 
   // ── 2. Service match (0-40 pts) ──────────────────────────────────────────────
-  const hasCore      = hasAny(corpus, CORE_SERVICE_KEYWORDS);
-  const hasAdjacent  = hasAny(corpus, ADJACENT_SERVICE_KEYWORDS);
-  const hasExclusion = hasAny(corpus, EXCLUSION_KEYWORDS);
+  const hasCore      = hasAny(serviceCorpus, CORE_SERVICE_KEYWORDS);
+  const hasAdjacent  = hasAny(serviceCorpus, ADJACENT_SERVICE_KEYWORDS);
+  const hasExclusion = hasAny(serviceCorpus, EXCLUSION_KEYWORDS);
   let serviceScore   = 0;
 
   if (hasCore && !hasExclusion) {
@@ -223,10 +226,10 @@ export function scoreTender(input: TenderScoringInput): ScoringResult {
 
   // ── 3. Geography (0-25 pts) ──────────────────────────────────────────────────
   let geoScore = 0;
-  if (hasAny(corpus, BAHAMAS_KEYWORDS)) {
+  if (hasAny(geographyCorpus, BAHAMAS_KEYWORDS)) {
     geoScore = SCORING_WEIGHTS.geography;                              // 25
     flags.push("Bahamas — ONWRD's primary home market");
-  } else if (hasAny(corpus, CARIBBEAN_KEYWORDS)) {
+  } else if (hasAny(geographyCorpus, CARIBBEAN_KEYWORDS)) {
     geoScore = Math.round(SCORING_WEIGHTS.geography * 0.72);           // 18
     flags.push("Caribbean region — within ONWRD's operating area");
   } else {
