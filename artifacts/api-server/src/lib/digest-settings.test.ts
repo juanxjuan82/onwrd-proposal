@@ -50,8 +50,9 @@ describe("digest delivery boundaries", () => {
     ]);
 
     for (const source of [schedulerSource, routeSource]) {
-      assert.match(source, /isNotNull\(discoveredTendersTable\.opportunityId\)/);
-      assert.match(source, /filterActionableDigestTenders\(allTenders\)/);
+      assert.match(source, /eq\(discoveredTendersTable\.status,\s*"new"\)/);
+      assert.match(source, /inArray\(discoveredTendersTable\.recommendation,\s*\["PURSUE",\s*"CONSIDER"\]\)/);
+      assert.match(source, /selectWeeklyShortlist\(allTenders\)/);
       assert.match(source, /to:\s*emails/);
     }
   });

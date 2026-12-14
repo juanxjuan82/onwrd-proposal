@@ -94,7 +94,7 @@ export default function SettingsGoogle() {
       }
       const data = (await res.json()) as DriveConfig;
       setDriveConfig(data);
-      toast({ title: "Folder saved", description: `Now exporting to "${data.folderName ?? folderId}"` });
+      toast({ title: "Folder saved", description: `New Google Docs will be created in "${data.folderName ?? folderId}".` });
     } catch (err) {
       toast({ title: "Could not save folder", description: (err as Error).message, variant: "destructive" });
     } finally {
@@ -201,7 +201,7 @@ export default function SettingsGoogle() {
     <div className="p-8 max-w-3xl mx-auto">
       <div className="mb-8">
         <h1 className="text-4xl font-bold text-white mb-2 tracking-tight">Settings</h1>
-        <p className="text-muted-foreground">Manage integrations and export configuration.</p>
+        <p className="text-muted-foreground">Connect Google and choose where new Google Docs are created.</p>
       </div>
 
       <div className="space-y-6">
@@ -220,7 +220,7 @@ export default function SettingsGoogle() {
               </p>
             )}
             <p className="text-sm text-muted-foreground mb-4">
-              Connect your Google account to share proposals to Google Docs. Documents are created with the permissions of the destination folder — no public link sharing.
+              Connect your Google account to create Google Docs in the configured Drive folder. Documents inherit that folder’s permissions and are never shared publicly by the app.
             </p>
             <GoogleConnect />
           </div>
@@ -237,7 +237,7 @@ export default function SettingsGoogle() {
 
           <div className="p-5 rounded-lg border bg-card space-y-4">
             <p className="text-sm text-muted-foreground">
-              All proposals shared for team review are placed in this Google Drive folder. A folder must be configured before the first handoff.
+              New Google Docs are created in this folder. Choose a destination before creating the first document.
             </p>
 
             {loadingConfig ? (
@@ -316,29 +316,29 @@ export default function SettingsGoogle() {
             <div className="w-8 h-8 rounded-md bg-primary/10 flex items-center justify-center">
               <Info className="w-4 h-4 text-primary" />
             </div>
-            <h2 className="text-lg font-semibold">How Sharing Works</h2>
+            <h2 className="text-lg font-semibold">Google Doc creation</h2>
           </div>
 
           <div className="p-5 rounded-lg border bg-card space-y-4 text-sm">
             <div className="flex gap-3">
               <div className="w-2 h-2 rounded-full bg-primary mt-1.5 flex-shrink-0" />
               <div>
-                <p className="font-medium mb-0.5">One document per proposal</p>
-                <p className="text-muted-foreground">The first "Share for Team Review" creates the Google Doc and writes the proposal content. That document is then canonical — subsequent requests open the same document without overwriting it.</p>
+                <p className="font-medium mb-0.5">One Google Doc per proposal</p>
+                <p className="text-muted-foreground">Create Google Doc writes the proposal to your configured folder. The first document becomes canonical; later actions open the same document without overwriting it.</p>
               </div>
             </div>
             <div className="flex gap-3">
               <div className="w-2 h-2 rounded-full bg-primary mt-1.5 flex-shrink-0" />
               <div>
-                <p className="font-medium mb-0.5">Inherited permissions</p>
-                <p className="text-muted-foreground">Documents are never shared publicly. Access is inherited from the destination folder — manage permissions directly in Google Drive.</p>
+                <p className="font-medium mb-0.5">Folder permissions</p>
+                <p className="text-muted-foreground">Documents are never shared publicly by the app. Access is inherited from the destination folder — manage permissions directly in Google Drive.</p>
               </div>
             </div>
             <div className="flex gap-3">
               <div className="w-2 h-2 rounded-full bg-primary mt-1.5 flex-shrink-0" />
               <div>
-                <p className="font-medium mb-0.5">Folder required before first handoff</p>
-                <p className="text-muted-foreground">The Share action is disabled until a destination folder is configured here. Documents are never created in the Drive root.</p>
+                <p className="font-medium mb-0.5">Destination folder required</p>
+                <p className="text-muted-foreground">Choose a folder here before creating a Google Doc. The app does not create documents in the Drive root.</p>
               </div>
             </div>
           </div>

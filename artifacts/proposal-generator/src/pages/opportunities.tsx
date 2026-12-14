@@ -107,8 +107,8 @@ function statusLabel(status: string) {
     proposal_drafting:       "Drafting",
     needs_onwrd_input:       "Needs Input",
     ready_for_review:        "Ready for Review",
-    approved_for_export:     "Approved",
-    exported_to_drive:       "Exported",
+    approved_for_export:     "Approved for Google Doc",
+    exported_to_drive:       "Google Doc created",
   };
   return labels[status] ?? status;
 }

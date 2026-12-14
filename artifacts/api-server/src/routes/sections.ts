@@ -790,7 +790,7 @@ router.post("/proposals/:id/approve-for-export", async (req, res) => {
   const unverified = await rescanAndPersistCredentials(proposal);
   if (unverified.length > 0) {
     res.status(422).json({
-      error: "Export blocked: the Case Studies section cites organisations that are not in the approved Knowledge Library.",
+      error: "Google Doc creation blocked: the Case Studies section cites organisations that are not in the approved Knowledge Library.",
       code: "unverified_credentials",
       unverifiedCredentials: unverified,
       hint: "Edit the Case Studies and Credentials section to cite only approved case studies (or remove the unverified names).",
@@ -844,7 +844,7 @@ router.post("/proposals/:id/approve-for-export", async (req, res) => {
 
   if (blockers.length > 0) {
     res.status(422).json({
-      error: "Export blocked by quality gate",
+      error: "Google Doc creation blocked by the quality gate",
       blockers,
       hint: "Resolve blockers or provide an overrideReason to bypass.",
     });
@@ -925,7 +925,7 @@ router.post("/proposals/:id/export", async (req, res) => {
   const unverifiedCreds = await rescanAndPersistCredentials(proposal);
   if (unverifiedCreds.length > 0) {
     res.status(422).json({
-      error: "Sharing blocked: the Case Studies section cites organisations that are not in the approved Knowledge Library.",
+      error: "Google Doc creation blocked: the Case Studies section cites organisations that are not in the approved Knowledge Library.",
       code: "unverified_credentials",
       unverifiedCredentials: unverifiedCreds,
       hint: "Edit the Case Studies and Credentials section to cite only approved case studies before sharing.",
@@ -948,10 +948,10 @@ router.post("/proposals/:id/export", async (req, res) => {
   const eoiGaps = await eoiPreExportGaps(proposal.tenderId);
   if (eoiGaps.length > 0) {
     res.status(422).json({
-      error: "Sharing blocked: this EOI still has missing firm, experience, or corporate-document information.",
+      error: "Google Doc creation blocked: this EOI still has missing firm, experience, or corporate-document information.",
       code: "eoi_completeness_required",
       blockers: eoiGaps,
-      hint: "Complete the Knowledge Library records before sharing. Placeholder overrides do not mark the EOI complete.",
+      hint: "Complete the Knowledge Library records before creating the Google Doc. Placeholder overrides do not mark the EOI complete.",
     });
     return;
   }
@@ -961,12 +961,12 @@ router.post("/proposals/:id/export", async (req, res) => {
   ) {
     res.status(422).json({
       error:
-        "Sharing blocked: mandatory compliance or evidence issues need review.",
+        "Google Doc creation blocked: mandatory compliance or evidence issues need review.",
       code: "compliance_review_required",
       unresolvedMandatory,
       revokedEvidence,
       hint:
-        "Resolve the compliance exceptions, or approve the proposal with a documented override before sharing.",
+        "Resolve the compliance exceptions, or approve the proposal with a documented override before creating the Google Doc.",
     });
     return;
   }
@@ -1001,7 +1001,7 @@ router.post("/proposals/:id/export", async (req, res) => {
     exportContent = proposal.proposalContent!;
   } else {
     res.status(422).json({
-      error: "Proposal draft is not ready to share. Wait for generation to complete.",
+      error: "Proposal draft is not ready for a Google Doc. Wait for generation to complete.",
       code:  "draft_not_ready",
     });
     return;
@@ -1015,7 +1015,7 @@ router.post("/proposals/:id/export", async (req, res) => {
   } catch (err) {
     if (err instanceof GoogleAuthError) {
       res.status(401).json({
-        error: "Google account not connected. Connect your account in Settings → Google Docs.",
+        error: "Google is not connected. Connect your account in Settings → Google Docs, then try Create Google Doc again.",
         reason: err.reason,
       });
       return;
@@ -1029,7 +1029,7 @@ router.post("/proposals/:id/export", async (req, res) => {
   if (proposal.syncStatus === "handoff_in_progress") {
     const startedAt = proposal.handoffStartedAt?.getTime() ?? 0;
     if (Date.now() - startedAt < STALE_LOCK_MS) {
-      res.status(409).json({ error: "Handoff already in progress for this proposal. Try again in a moment." });
+      res.status(409).json({ error: "Google Doc creation is already in progress for this proposal. Try again in a moment." });
       return;
     }
     // Stale: recover
@@ -1057,7 +1057,7 @@ router.post("/proposals/:id/export", async (req, res) => {
     .returning({ id: proposalsTable.id });
 
   if (!locked) {
-    res.status(409).json({ error: "Handoff already in progress for this proposal. Try again in a moment." });
+    res.status(409).json({ error: "Google Doc creation is already in progress for this proposal. Try again in a moment." });
     return;
   }
 
@@ -1072,7 +1072,7 @@ router.post("/proposals/:id/export", async (req, res) => {
         .where(eq(proposalsTable.id, proposalId))
         .catch(() => {});
       res.status(400).json({
-        error: "No Google Drive folder configured. Set a destination folder in Settings → Google Docs before exporting.",
+        error: "No Google Drive destination folder is configured. Choose one in Settings → Google Docs, then try Create Google Doc again.",
       });
       return;
     }
@@ -1185,7 +1185,7 @@ router.post("/proposals/:id/export", async (req, res) => {
       // best-effort
     }
 
-    res.status(500).json({ error: "Failed to export to Google Docs. Try again." });
+    res.status(500).json({ error: "Could not create Google Doc. Check your connection and try again." });
   }
 });
 

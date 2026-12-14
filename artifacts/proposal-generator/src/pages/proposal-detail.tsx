@@ -42,6 +42,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useEffect, useRef, useState } from "react";
+import { googleDocFailureMessage } from "@/lib/google-doc-action";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -221,7 +222,7 @@ function SectionsPanel({ proposalId }: { proposalId: number }) {
       qc.invalidateQueries({ queryKey: getGetProposalQueryKey(proposalId) });
       qc.invalidateQueries({ queryKey: getListProposalsQueryKey() });
       setShowApproveDialog(false);
-      toast({ title: "Proposal approved for export" });
+      toast({ title: "Proposal approved for Google Doc creation" });
     },
     onError: (err: { message?: string; blockers?: string[] } | unknown) => {
       const e = err as { message?: string; blockers?: string[] };
@@ -302,7 +303,7 @@ function SectionsPanel({ proposalId }: { proposalId: number }) {
             {approveForExport.isPending ? (
               <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Checking…</>
             ) : (
-              <><ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Approve for Export</>
+              <><ShieldCheck className="w-3.5 h-3.5 mr-1.5" />Approve for Google Doc</>
             )}
           </Button>
         </div>
@@ -420,14 +421,14 @@ function SectionsPanel({ proposalId }: { proposalId: number }) {
           </DialogHeader>
           <div className="space-y-3 py-2">
             <p className="text-sm text-muted-foreground">
-              Some sections have unresolved issues. Provide a reason to override and export anyway.
+              Some sections have unresolved issues. Provide a reason to override and create the Google Doc anyway.
             </p>
             <div className="space-y-1">
               <Label>Override Reason</Label>
               <Textarea
                 value={overrideReason}
                 onChange={(e) => setOverrideReason(e.target.value)}
-                placeholder="e.g. Deadline is today, placeholders will be filled in the Google Doc manually."
+              placeholder="e.g. Deadline is today; placeholders will be completed in the Google Doc."
                 rows={3}
               />
             </div>
@@ -790,7 +791,7 @@ export default function ProposalDetail() {
           return;
         }
         toast({
-          title: "Shared for team review",
+          title: "Google Doc created",
           description: (
             <div className="flex flex-col gap-2 mt-2">
               <p>Google Doc created in your configured Drive folder.</p>
@@ -812,14 +813,13 @@ export default function ProposalDetail() {
           status === 422 ? "Draft not ready" :
           status === 409 ? "Handoff in progress" :
           status === 400 ? "Configuration required" :
-          status === 401 ? "Google account disconnected" :
-          "Share failed";
+          status === 401 ? "Google account not connected" :
+          status === 400 ? "Google Drive folder required" :
+          "Google Doc not created";
         const description =
-          status === 422 ? "The proposal has no content ready to export. Wait for generation to complete or add content first." :
-          status === 409 ? "A handoff is already running for this proposal. Try again in a moment." :
-          status === 400 ? ((error as { error?: string }).error || "No Google Drive folder configured. Set a destination in Settings first.") :
-          status === 401 ? "Your Google account is not connected. Reconnect it in Settings → Google Docs." :
-          (error as { error?: string }).error || "Could not share to Google Docs. Make sure your Google account is connected in Settings.";
+          status === 422 ? "The proposal has no content ready for a Google Doc. Wait for generation to complete or add content first." :
+          status === 409 ? "Google Doc creation is already running for this proposal. Try again in a moment." :
+          googleDocFailureMessage(status, (error as { error?: string }).error);
         toast({ title, description, variant: "destructive" });
       }
     });
@@ -872,12 +872,12 @@ export default function ProposalDetail() {
 
   const statusLabel: Record<string, string> = {
     draft: "Draft",
-    exported: "Exported",
+    exported: "Google Doc created",
     proposal_drafting: "Drafting",
     needs_onwrd_input: "Needs Input",
     ready_for_review: "Ready for Review",
-    approved_for_export: "Approved",
-    exported_to_drive: "Exported",
+    approved_for_export: "Approved for Google Doc",
+    exported_to_drive: "Google Doc created",
   };
 
   return (
@@ -907,14 +907,14 @@ export default function ProposalDetail() {
             <p className="text-red-400/90">
               The generated content contains phrases ONWRD does not commit to (
               {((proposal as { flaggedPhrases?: string[] }).flaggedPhrases ?? []).join(", ")}
-              ). Nothing was removed automatically — review and edit before approving or exporting.
+              ). Nothing was removed automatically — review and edit before approval or Google Doc creation.
             </p>
           )}
           {((proposal as { unverifiedCredentials?: string[] }).unverifiedCredentials ?? []).length > 0 && (
             <p className="text-red-400/90" data-testid="text-unverified-credentials">
               The Case Studies section cites organisations that are not in the approved Knowledge
               Library ({((proposal as { unverifiedCredentials?: string[] }).unverifiedCredentials ?? []).join(", ")}
-              ). Sharing and export are blocked until these are removed or replaced with approved
+              ). Google Doc creation is blocked until these are removed or replaced with approved
               case studies.
             </p>
           )}
@@ -1216,7 +1216,7 @@ export default function ProposalDetail() {
                     <div className="flex flex-wrap items-center gap-3 text-sm bg-card border rounded-lg px-4 py-3">
                       <CheckCircle2 className="w-4 h-4 text-green-400 shrink-0" />
                       <span className="text-muted-foreground">
-                        Shared for team review
+                        Google Doc created
                         {!!(proposal as any).lastSyncedAt && (
                           <> — <span className="text-foreground">{new Date((proposal as any).lastSyncedAt).toLocaleString()}</span></>
                         )}
@@ -1236,7 +1236,7 @@ export default function ProposalDetail() {
                   return (
                     <div className="flex flex-wrap items-center gap-3 text-sm bg-card border rounded-lg px-4 py-3">
                       <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />
-                      <span className="text-muted-foreground">Sharing…</span>
+                      <span className="text-muted-foreground">Creating Google Doc…</span>
                     </div>
                   );
                 }
@@ -1249,7 +1249,7 @@ export default function ProposalDetail() {
                         <>
                           <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                           <span className="text-muted-foreground">
-                            Shared for team review — {new Date((proposal as any).lastSyncedAt).toLocaleString()}
+                          Google Doc created — {new Date((proposal as any).lastSyncedAt).toLocaleString()}
                           </span>
                         </>
                       )}
@@ -1279,7 +1279,7 @@ export default function ProposalDetail() {
                       href="/settings"
                       className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                     >
-                      Change in Settings
+                      {driveConfig?.folderId ? "Manage in Settings → Google Docs" : "Configure in Settings → Google Docs"}
                     </a>
                   </div>
                 );
@@ -1330,11 +1330,11 @@ export default function ProposalDetail() {
                     ) : (
                       <RotateCcw className="w-4 h-4 mr-2" />
                     )}
-                    Retry Share
+                    Retry Google Doc creation
                   </Button>
                 )}
 
-                {/* Share for Team Review — only when no doc yet */}
+                {/* Create Google Doc — only when no doc yet */}
                 {!proposal.googleFileId && proposal.syncStatus !== "handoff_in_progress" && (() => {
                   const PLACEHOLDER = /generating proposal sections/i;
                   const isMeaningful = (t: string | null | undefined) => !!(t?.trim()) && !PLACEHOLDER.test(t.trim());
@@ -1343,17 +1343,17 @@ export default function ProposalDetail() {
                   return (
                   <Button
                     type="button"
-                    disabled={updateProposal.isPending || exportToDocs.isPending || !driveConfig?.folderId || (proposal.status as string) === "proposal_drafting" || hasNoReadyContent}
+                    disabled={updateProposal.isPending || exportToDocs.isPending || (proposal.status as string) === "proposal_drafting" || hasNoReadyContent}
                     onClick={handleHandoff}
                     className="bg-[#0000FF] hover:bg-[#0000FF] text-white border border-[#0000FF] disabled:opacity-50"
-                    data-testid="button-share"
+                    data-testid="button-create-doc"
                     title={
                       (proposal.status as string) === "proposal_drafting"
-                        ? "Wait for generation to complete before sharing"
+                        ? "Wait for generation to complete before creating a Google Doc"
                         : hasNoReadyContent
                         ? "No content ready — generate or add proposal content first"
                         : !driveConfig?.folderId
-                        ? "Configure a destination folder in Settings first"
+                        ? "Choose a destination folder in Settings → Google Docs"
                         : undefined
                     }
                   >
@@ -1362,7 +1362,7 @@ export default function ProposalDetail() {
                     ) : (
                       <Share2 className="w-4 h-4 mr-2" />
                     )}
-                    Share for Team Review
+                    {exportToDocs.isPending ? "Creating Google Doc…" : "Create Google Doc"}
                   </Button>
                   );
                 })()}

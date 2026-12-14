@@ -13,6 +13,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { googleDocFailureMessage } from "@/lib/google-doc-action";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -188,7 +189,7 @@ function CheckboxGroup({
 export default function NewProposal() {
   const [step, setStep] = useState<1 | 2>(1);
   const [briefText, setBriefText] = useState("");
-  const [isExporting, setIsExporting] = useState(false);
+  const [isCreatingGoogleDoc, setIsCreatingGoogleDoc] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const search = useSearch();
   const [mode, setMode] = useState<"form" | "paste" | "import" | "blank" | "manual">(() => {
@@ -474,8 +475,8 @@ export default function NewProposal() {
     );
   };
 
-  const handleExport = async (values: ProposalFormValues) => {
-    setIsExporting(true);
+  const handleCreateGoogleDoc = async (values: ProposalFormValues) => {
+    setIsCreatingGoogleDoc(true);
     createProposal.mutate(
       { data: { briefText, ...values } },
       {
@@ -486,7 +487,7 @@ export default function NewProposal() {
             {
               onSuccess: (data) => {
                 toast({
-                  title: "Exported successfully",
+                  title: "Google Doc created",
                   description: (
                     <div className="flex flex-col gap-2 mt-2">
                       <p>Document created in Google Docs.</p>
@@ -498,7 +499,7 @@ export default function NewProposal() {
                           className="flex items-center gap-2"
                         >
                           <ExternalLink className="w-4 h-4" />
-                          Open Document
+                          Open Google Doc
                         </a>
                       </Button>
                     </div>
@@ -509,19 +510,22 @@ export default function NewProposal() {
               },
               onError: (error) => {
                 toast({
-                  title: "Export failed",
-                  description: (error as { error?: string }).error || "Could not export to Google Docs.",
+                  title: "Google Doc not created",
+                  description: googleDocFailureMessage(
+                    (error as { status?: number }).status,
+                    (error as { error?: string }).error,
+                  ),
                   variant: "destructive",
                 });
               },
-              onSettled: () => setIsExporting(false),
+              onSettled: () => setIsCreatingGoogleDoc(false),
             },
           );
         },
         onError: (error) => {
-          setIsExporting(false);
+          setIsCreatingGoogleDoc(false);
           toast({
-            title: "Save failed before export",
+            title: "Save failed before Google Doc creation",
             description: (error as { error?: string }).error || "Could not save proposal.",
             variant: "destructive",
           });
@@ -546,7 +550,7 @@ export default function NewProposal() {
           </span>
           <span className="text-muted-foreground">→</span>
           <span className={step === 2 ? "text-primary" : "text-muted-foreground"}>
-            2. Review & Export
+            2. Review & Create Google Doc
           </span>
         </div>
       </div>
@@ -1218,28 +1222,28 @@ export default function NewProposal() {
               <Button
                 type="button"
                 variant="secondary"
-                disabled={createProposal.isPending || isExporting}
+                disabled={createProposal.isPending || isCreatingGoogleDoc}
                 onClick={() => form.handleSubmit(handleSave)()}
                 data-testid="button-save-draft"
               >
-                {createProposal.isPending && !isExporting ? (
+                {createProposal.isPending && !isCreatingGoogleDoc ? (
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 ) : null}
                 Save Draft
               </Button>
               <Button
                 type="button"
-                disabled={createProposal.isPending || isExporting}
-                onClick={() => form.handleSubmit(handleExport)()}
+                disabled={createProposal.isPending || isCreatingGoogleDoc}
+                onClick={() => form.handleSubmit(handleCreateGoogleDoc)()}
                 className="bg-[#0000FF] hover:bg-[#0000FF] text-white border border-[#0000FF]"
-                data-testid="button-export"
+                data-testid="button-create-doc"
               >
-                {isExporting ? (
+                {isCreatingGoogleDoc ? (
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4 mr-2" />
                 )}
-                Export to Google Docs
+                Create Google Doc
               </Button>
             </div>
           </form>

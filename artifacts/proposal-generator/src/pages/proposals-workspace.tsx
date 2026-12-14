@@ -17,9 +17,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   Loader2, Globe, Upload, Clock, ExternalLink, Sparkles,
-  RotateCcw, Share2, FileText, AlertCircle, ChevronRight, ListChecks, Trash2,
+  RotateCcw, FileText, AlertCircle, ChevronRight, ListChecks, Trash2,
 } from "lucide-react";
 import { format } from "date-fns";
+import { runComplianceReviewAction } from "@/lib/compliance-review";
+import { googleDocFailureMessage } from "@/lib/google-doc-action";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -137,16 +139,14 @@ function ActionCell({
   item,
   onGenerate,
   generating,
-  driveFolder,
-  onShare,
-  sharing,
+  onCreateGoogleDoc,
+  creatingDoc,
 }: {
   item: WorkspaceItem;
   onGenerate: (id: number) => void;
   generating: boolean;
-  driveFolder: string | null;
-  onShare: (proposalId: number) => void;
-  sharing: boolean;
+  onCreateGoogleDoc: (proposalId: number) => void;
+  creatingDoc: boolean;
 }) {
   const [, setLocation] = useLocation();
   const { proposal } = item;
@@ -167,17 +167,17 @@ function ActionCell({
     );
   }
 
-  // Ready → share draft to Drive for team review
+  // Ready → create the Google Doc
   if (proposal && isReady(proposal)) {
     return (
       <Button
         size="sm"
         className="gap-1.5 text-xs bg-primary hover:bg-primary/90 whitespace-nowrap"
-        onClick={(e) => { e.stopPropagation(); onShare(proposal.id); }}
-        disabled={sharing}
+        onClick={(e) => { e.stopPropagation(); onCreateGoogleDoc(proposal.id); }}
+        disabled={creatingDoc}
       >
-        {sharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}
-        {sharing ? "Sharing…" : driveFolder ? `Share to ${driveFolder}` : "Share to Drive"}
+        {creatingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+        {creatingDoc ? "Creating Google Doc…" : "Create Google Doc"}
       </Button>
     );
   }
@@ -269,9 +269,8 @@ function WorkspaceCard({
   item,
   onGenerate,
   generatingId,
-  driveFolder,
-  onShare,
-  sharingId,
+  onCreateGoogleDoc,
+  creatingDocId,
   highlighted,
   selectionMode,
   selected,
@@ -280,9 +279,8 @@ function WorkspaceCard({
   item: WorkspaceItem;
   onGenerate: (id: number) => void;
   generatingId: number | null;
-  driveFolder: string | null;
-  onShare: (proposalId: number) => void;
-  sharingId: number | null;
+  onCreateGoogleDoc: (proposalId: number) => void;
+  creatingDocId: number | null;
   highlighted: boolean;
   selectionMode: boolean;
   selected: boolean;
@@ -290,7 +288,7 @@ function WorkspaceCard({
 }) {
   const [, setLocation] = useLocation();
   const generating = generatingId === item.id;
-  const sharing = sharingId === (item.proposal?.id ?? -1);
+  const creatingDoc = creatingDocId === (item.proposal?.id ?? -1);
 
   const handleCardClick = () => {
     if (selectionMode) {
@@ -352,9 +350,8 @@ function WorkspaceCard({
             item={item}
             onGenerate={onGenerate}
             generating={generating}
-            driveFolder={driveFolder}
-            onShare={onShare}
-            sharing={sharing}
+            onCreateGoogleDoc={onCreateGoogleDoc}
+            creatingDoc={creatingDoc}
           />
         </div>
       </div>
@@ -368,8 +365,7 @@ export default function ProposalsWorkspace() {
   const [items, setItems] = useState<WorkspaceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [generatingId, setGeneratingId] = useState<number | null>(null);
-  const [sharingId, setSharingId] = useState<number | null>(null);
-  const [driveFolder, setDriveFolder] = useState<string | null>(null);
+  const [creatingDocId, setCreatingDocId] = useState<number | null>(null);
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedProposalIds, setSelectedProposalIds] = useState<Set<number>>(
@@ -392,16 +388,6 @@ export default function ProposalsWorkspace() {
       if (!isNaN(id)) setHighlightedId(id);
     }
   }, [search]);
-
-  // Fetch Drive folder name once on mount
-  useEffect(() => {
-    fetch(`${BASE}/api/settings/google-drive`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { folderName?: string } | null) => {
-        if (d?.folderName) setDriveFolder(d.folderName);
-      })
-      .catch(() => {});
-  }, []);
 
   const fetchWorkspace = useCallback(async () => {
     try {
@@ -428,26 +414,38 @@ export default function ProposalsWorkspace() {
     return () => clearInterval(interval);
   }, [items, fetchWorkspace]);
 
-  const handleShare = async (proposalId: number) => {
-    setSharingId(proposalId);
+  const handleCreateGoogleDoc = async (proposalId: number) => {
+    setCreatingDocId(proposalId);
     try {
       const r = await fetch(`${BASE}/api/proposals/${proposalId}/export`, { method: "POST" });
-      const body = await r.json().catch(() => ({})) as { googleDocUrl?: string; error?: string; code?: string };
+      const body = await r.json().catch(() => ({})) as { docUrl?: string; googleDocUrl?: string; error?: string; code?: string };
       if (!r.ok) {
         if (body.code === "google_doc_canonical") {
-          toast({ title: "Already in Google Docs", description: "This proposal already has a Google Doc.", variant: "destructive" });
+          toast({ title: "Google Doc already exists", description: "Open the existing Google Doc from this proposal.", variant: "destructive" });
           await fetchWorkspace();
           return;
         }
-        toast({ title: "Share failed", description: body.error ?? "Unknown error", variant: "destructive" });
+        toast({
+          title: "Google Doc not created",
+          description: googleDocFailureMessage(r.status, body.error),
+          variant: "destructive",
+        });
         return;
       }
       await fetchWorkspace();
-      toast({ title: "Shared to Drive", description: "The proposal is now a Google Doc." });
+      const docUrl = body.docUrl ?? body.googleDocUrl;
+      toast({
+        title: "Google Doc created",
+        description: docUrl ? (
+          <Button variant="outline" size="sm" asChild>
+            <a href={docUrl} target="_blank" rel="noopener noreferrer">Open Google Doc</a>
+          </Button>
+        ) : "The proposal was added to your configured Google Drive folder.",
+      });
     } catch (err) {
-      toast({ title: "Error", description: (err as Error).message, variant: "destructive" });
+      toast({ title: "Google Doc not created", description: (err as Error).message, variant: "destructive" });
     } finally {
-      setSharingId(null);
+      setCreatingDocId(null);
     }
   };
 
@@ -480,31 +478,50 @@ export default function ProposalsWorkspace() {
     setGeneratingId(preflightOpportunityId);
     try {
       const item = items.find((entry) => entry.id === preflightOpportunityId);
-      if (item?.submissionType !== editableSubmissionType) {
-        const saved = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ submissionType: editableSubmissionType }),
-        });
-        if (!saved.ok) throw new Error("Could not save the submission type.");
-        const checked = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/preflight`, { method: "POST" });
-        const nextPreflight = await checked.json();
-        if (!checked.ok) throw new Error(nextPreflight.error ?? "Could not refresh the compliance plan.");
-        setPreflight(nextPreflight);
-        await fetchWorkspace();
+      const outcome = await runComplianceReviewAction({
+        persistedSubmissionType: item?.submissionType ?? "unknown",
+        selectedSubmissionType: editableSubmissionType,
+        hasMandatoryGaps: Boolean(preflight?.hasMandatoryGaps && editableSubmissionType === "eoi"),
+        generateWithPlaceholders: withPlaceholders,
+        saveSubmissionType: async (submissionType) => {
+          const saved = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ submissionType }),
+          });
+          if (!saved.ok) throw new Error("Could not save the submission type.");
+        },
+        refreshCompliancePlan: async () => {
+          const checked = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/preflight`, { method: "POST" });
+          const nextPreflight = await checked.json();
+          if (!checked.ok) throw new Error(nextPreflight.error ?? "Could not refresh the compliance plan.");
+          setPreflight(nextPreflight);
+          await fetchWorkspace();
+        },
+        startGeneration: async (generateWithPlaceholders) => {
+          const response = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/run-full-generation`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ generateWithPlaceholders }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error ?? "Could not start generation.");
+          setPreflightOpen(false);
+          toast({ title: "Generating proposal…", description: "The draft will use the source document and compliance plan." });
+          await fetchWorkspace();
+        },
+      });
+      if (outcome === "submission-type-updated") {
         toast({ title: "Submission type saved", description: "Review the updated compliance plan, then continue." });
         return;
       }
-      const response = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/run-full-generation`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ generateWithPlaceholders: withPlaceholders }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Could not start generation.");
-      setPreflightOpen(false);
-      toast({ title: "Generating proposal…", description: "The draft will use the source document and compliance plan." });
-      await fetchWorkspace();
+      if (outcome === "blocked") {
+        toast({
+          title: "Mandatory information is missing",
+          description: "Add the missing evidence or choose Generate with placeholders to continue.",
+          variant: "destructive",
+        });
+      }
     } catch (err) {
       toast({ title: "Generation not started", description: (err as Error).message, variant: "destructive" });
     } finally {
@@ -587,7 +604,7 @@ export default function ProposalsWorkspace() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold text-white mb-1 tracking-tight">Proposals</h1>
-            <p className="text-muted-foreground text-sm">Generate, review, and share proposals for your opportunities.</p>
+            <p className="text-muted-foreground text-sm">Generate and review proposals, then create Google Docs for your opportunities.</p>
           </div>
           {!loading && proposalItems.length > 0 && (
             <div className="flex items-center gap-2">
@@ -667,9 +684,8 @@ export default function ProposalsWorkspace() {
               item={item}
               onGenerate={handleGenerate}
               generatingId={generatingId}
-              driveFolder={driveFolder}
-              onShare={handleShare}
-              sharingId={sharingId}
+              onCreateGoogleDoc={handleCreateGoogleDoc}
+              creatingDocId={creatingDocId}
               highlighted={item.id === highlightedId}
               selectionMode={selectionMode}
               selected={item.proposal?.id ? selectedProposalIds.has(item.proposal.id) : false}
@@ -726,6 +742,11 @@ export default function ProposalsWorkspace() {
                 ))}
               </div>
             </div>
+          )}
+          {preflight?.hasMandatoryGaps && editableSubmissionType === "eoi" && (
+            <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">
+              Missing mandatory information blocks a complete EOI. Choose Generate with placeholders only if you accept a draft with clearly marked gaps; complete the missing evidence before creating its Google Doc.
+            </p>
           )}
           <AlertDialogFooter className="gap-2 sm:justify-between">
             <div className="flex gap-2">

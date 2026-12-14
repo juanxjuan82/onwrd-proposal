@@ -129,8 +129,8 @@ function ExportVisual() {
           <span className="text-sm">G</span>
         </div>
         <div className="flex-1">
-          <p className="text-xs text-white font-medium">Export to Google Docs</p>
-          <p className="text-[11px] text-[#555]">One click — editable, shareable</p>
+          <p className="text-xs text-white font-medium">Create Google Doc</p>
+          <p className="text-[11px] text-[#555]">One click — editable in Google Docs</p>
         </div>
         <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center">
           <svg viewBox="0 0 10 10" className="w-2.5 h-2.5 text-emerald-400" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 5l2.5 2.5L8 3"/></svg>
@@ -159,7 +159,7 @@ const STEPS: Step[] = [
         ONWRD watches procurement portals for you, scores every opportunity, and drafts a
         full proposal the moment you say go — all with your firm's voice and knowledge baked in.
         <br /><br />
-        This walkthrough covers the four steps from discovery to export.
+        This walkthrough covers the steps from discovery through Google Doc creation.
       </>
     ),
     visual: (
@@ -168,7 +168,7 @@ const STEPS: Step[] = [
           { icon: <Target className="w-4 h-4" />,        label: "Discover",  color: "#0000FF" },
           { icon: <FileText className="w-4 h-4" />,      label: "Add",       color: "#6680ff" },
           { icon: <Sparkles className="w-4 h-4" />,      label: "Generate",  color: "#6680ff" },
-          { icon: <LayoutDashboard className="w-4 h-4" />, label: "Export",  color: "#0000FF" },
+          { icon: <LayoutDashboard className="w-4 h-4" />, label: "Google Doc",  color: "#0000FF" },
         ].map(({ icon, label, color }) => (
           <div key={label} className="flex flex-col items-center gap-2 bg-[#0d0d0d] border border-[#2a2a2a] rounded-xl py-4">
             <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: `${color}22`, color }}>
@@ -246,13 +246,13 @@ const STEPS: Step[] = [
   },
   {
     icon: <Share2 className="w-5 h-5" />,
-    eyebrow: "Step 5 — Export",
+    eyebrow: "Step 5 — Create Google Doc",
     title: "Send it out",
     body: (
       <>
         Connect Google Docs in <strong className="text-white">Settings → Google Docs</strong> and
-        export any proposal with one click. You get a fully formatted, editable document ready to
-        share with your client.
+        create a Google Doc for any proposal with one click. You get a fully formatted, editable document ready to
+        work on with your team and client.
         <br /><br />
         No Google account yet? Copy the text and paste it wherever you need it.
       </>

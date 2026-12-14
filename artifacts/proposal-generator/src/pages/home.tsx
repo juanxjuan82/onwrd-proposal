@@ -53,7 +53,7 @@ type TabKey = "in_progress" | "ready_to_share" | "team_review";
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode; predicate: (p: Proposal) => boolean }[] = [
   { key: "in_progress",   label: "In Progress",     icon: <Clock className="w-3.5 h-3.5" />,  predicate: isInProgress },
-  { key: "ready_to_share", label: "Ready to Share", icon: <Send className="w-3.5 h-3.5" />,   predicate: isReadyToShare },
+  { key: "ready_to_share", label: "Ready for Google Doc", icon: <Send className="w-3.5 h-3.5" />,   predicate: isReadyToShare },
   { key: "team_review",   label: "Team Review",     icon: <Users className="w-3.5 h-3.5" />,  predicate: isTeamReview },
 ];
 
@@ -64,7 +64,7 @@ function ProposalStatusBadge({ p }: { p: Proposal }) {
   if (p.googleDocUrl)
     return <Badge variant="secondary" className="text-xs font-normal">In Google Docs</Badge>;
   if (p.status === "exported")
-    return <Badge variant="success" className="text-xs font-normal">Exported</Badge>;
+    return <Badge variant="success" className="text-xs font-normal">Google Doc created</Badge>;
   if (p.status === "draft" && (p.proposalContent?.trim().length ?? 0) > 50)
     return <Badge variant="secondary" className="text-xs font-normal">Draft</Badge>;
   return <Badge variant="outline" className="text-xs font-normal text-muted-foreground">New</Badge>;
@@ -336,9 +336,9 @@ export default function Home() {
               </h3>
               <p className="text-muted-foreground text-sm">
                 {activeTab === "ready_to_share"
-                  ? "Proposals with content will appear here when ready to export."
+                  ? "Proposals with content will appear here when ready for a Google Doc."
                   : activeTab === "team_review"
-                  ? "Proposals shared to Google Docs will appear here."
+                  ? "Proposals with Google Docs created for team review will appear here."
                   : "Proposals you're working on will appear here."}
               </p>
             </>

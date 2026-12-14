@@ -37,7 +37,7 @@ export function GoogleConnect() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google_connected") === "1") {
       void fetchStatus();
-      toast({ title: "Google Account connected", description: "Your proposals will now export to your Google Drive." });
+      toast({ title: "Google Account connected", description: "You can now create Google Docs in your configured Drive folder." });
       window.history.replaceState({}, "", window.location.pathname);
     }
     if (params.get("google_error") === "1") {
@@ -89,10 +89,10 @@ export function GoogleConnect() {
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-            <span>Not connected — new exports will fail</span>
+            <span>Not connected — Google Doc creation is unavailable</span>
           </div>
           <p className="text-xs text-muted-foreground/70 leading-snug">
-            Existing proposal links still work. Reconnect to export new ones to Google Docs.
+            Existing Google Docs remain available. Connect again to create new ones.
           </p>
           <Button
             variant="outline"

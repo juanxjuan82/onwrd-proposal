@@ -368,16 +368,16 @@ describe("§16 proposal-detail — polling and form sync", () => {
     );
   });
 
-  it("Share button is disabled while proposal is being drafted", () => {
-    // The share button uses either a direct comparison or the pre-computed isDrafting flag.
+  it("Create Google Doc button is disabled while proposal is being drafted", () => {
+    // The create-doc button uses either a direct comparison or the pre-computed isDrafting flag.
     // Both patterns prove the disable logic exists for proposal_drafting.
     const hasIsDraftingOnShare =
-      detailSrc.includes("isDrafting") && detailSrc.includes("button-share");
+      detailSrc.includes("isDrafting") && detailSrc.includes("button-create-doc");
     const hasDirectCompareOnShare =
-      detailSrc.includes('"proposal_drafting"') && detailSrc.includes("button-share");
+      detailSrc.includes('"proposal_drafting"') && detailSrc.includes("button-create-doc");
     assert.ok(
       hasIsDraftingOnShare || hasDirectCompareOnShare,
-      "Share for Team Review button must be disabled when status is proposal_drafting"
+      "Create Google Doc button must be disabled when status is proposal_drafting"
     );
   });
 
