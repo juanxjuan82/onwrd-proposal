@@ -8,6 +8,7 @@ export * from "./proposal-requirement-coverage";
 export * from "./proposal-generation-runs";
 export * from "./proposal-review-events";
 export * from "./knowledge-documents";
+export * from "./organization-profile";
 export * from "./google-exports";
 export * from "./notifications";
 export * from "./proposal-strategies";

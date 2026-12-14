@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ const DOC_TYPES = [
   { value: "snippet", label: "Snippet" },
   { value: "bio", label: "Team Bio" },
   { value: "credential", label: "Credential" },
+  { value: "corporate_document", label: "Corporate Document" },
 ];
 
 interface KnowledgeDoc {
@@ -44,6 +45,22 @@ interface KnowledgeDoc {
   tags: string;
   createdAt: string;
   updatedAt: string;
+  clientProjectName?: string | null;
+  activityDescription?: string | null;
+  services?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  country?: string | null;
+  region?: string | null;
+  participationPercentage?: string | null;
+  deliveryRole?: string | null;
+  responsibilityLevel?: string | null;
+  contractValue?: string | null;
+  referenceContact?: string | null;
+  caribbeanRelevance?: boolean | null;
+  caribbeanRelevanceDetail?: string | null;
+  publicCitationPermission?: boolean | null;
+  corporateDocumentKind?: string | null;
 }
 
 function useKnowledge() {
@@ -76,8 +93,79 @@ export default function Knowledge() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data: docs, isLoading } = useKnowledge();
+  const { data: orgProfile } = useQuery<Record<string, string | null>>({
+    queryKey: ["organization-profile"],
+    queryFn: async () => {
+      const response = await fetch(`${BASE}/api/knowledge/organization-profile`);
+      if (!response.ok) throw new Error("Failed to load firm identity");
+      return response.json();
+    },
+  });
+  const [profileForm, setProfileForm] = useState<Record<string, string>>({});
+  const saveProfile = useMutation({
+    mutationFn: async () => {
+      const response = await fetch(`${BASE}/api/knowledge/organization-profile`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profileForm),
+      });
+      if (!response.ok) throw new Error("Failed to save firm identity");
+      return response.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["organization-profile"] });
+      toast({ title: "Firm identity saved" });
+    },
+    onError: (error) => toast({ title: "Save failed", description: (error as Error).message, variant: "destructive" }),
+  });
+  useEffect(() => {
+    if (orgProfile && Object.keys(profileForm).length === 0) {
+      setProfileForm(Object.fromEntries([
+        "legalName", "authorizedRepresentative", "businessAddress", "telephone",
+        "contactEmail", "incorporationCountry", "idbMemberCountry",
+      ].map((key) => [key, orgProfile[key] ?? ""])));
+    }
+  }, [orgProfile, profileForm]);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<KnowledgeDoc | null>(null);
+  const [recordForm, setRecordForm] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (selectedDoc) {
+      setRecordForm(Object.fromEntries([
+        "clientProjectName", "activityDescription", "services", "startDate", "endDate",
+        "country", "region", "participationPercentage", "deliveryRole",
+        "responsibilityLevel", "contractValue", "referenceContact",
+        "caribbeanRelevanceDetail", "corporateDocumentKind", "caribbeanRelevance",
+        "publicCitationPermission", "sourceUrl",
+      ].map((key) => [key, String(selectedDoc[key as keyof KnowledgeDoc] ?? "")])));
+    }
+  }, [selectedDoc]);
+  const saveRecord = useMutation({
+    mutationFn: async () => {
+      if (!selectedDoc) throw new Error("Select a record first.");
+      const response = await fetch(`${BASE}/api/knowledge/${selectedDoc.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...recordForm,
+          services: recordForm.services,
+          participationPercentage: recordForm.participationPercentage || null,
+          caribbeanRelevance: recordForm.caribbeanRelevance === "true" ? true :
+            recordForm.caribbeanRelevance === "false" ? false : null,
+          publicCitationPermission: recordForm.publicCitationPermission === "true" ? true :
+            recordForm.publicCitationPermission === "false" ? false : null,
+        }),
+      });
+      if (!response.ok) throw new Error("Could not save structured record.");
+      return response.json();
+    },
+    onSuccess: (document) => {
+      setSelectedDoc(document);
+      qc.invalidateQueries({ queryKey: ["knowledge"] });
+      toast({ title: "Record fields saved" });
+    },
+    onError: (error) => toast({ title: "Save failed", description: (error as Error).message, variant: "destructive" }),
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<string>("all");
 
@@ -228,6 +316,32 @@ export default function Knowledge() {
           }}
         />
       </div>
+
+      <section className="mb-8 rounded-lg border p-4 space-y-3">
+        <div>
+          <h2 className="font-semibold">Firm identity for procurement submissions</h2>
+          <p className="text-sm text-muted-foreground">Enter verified facts. Missing fields stay as placeholders in generated EOIs.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[
+            ["legalName", "Legal name"],
+            ["authorizedRepresentative", "Authorized representative"],
+            ["businessAddress", "Business address"],
+            ["telephone", "Telephone"],
+            ["contactEmail", "Contact email"],
+            ["incorporationCountry", "Country of incorporation"],
+            ["idbMemberCountry", "IDB member country"],
+          ].map(([key, label]) => (
+            <label key={key} className="space-y-1 text-sm">
+              <span>{label}</span>
+              <Input value={profileForm[key] ?? ""} onChange={(event) => setProfileForm((previous) => ({ ...previous, [key]: event.target.value }))} />
+            </label>
+          ))}
+        </div>
+        <Button onClick={() => saveProfile.mutate()} disabled={saveProfile.isPending}>
+          {saveProfile.isPending ? "Saving…" : "Save firm identity"}
+        </Button>
+      </section>
 
       {/* Filter tabs */}
       <div className="flex gap-2 mb-6 flex-wrap">
@@ -397,6 +511,61 @@ export default function Knowledge() {
               <div className="p-4 rounded-lg bg-muted/30 border text-sm whitespace-pre-wrap leading-relaxed max-h-[50vh] overflow-y-auto">
                 {selectedDoc.content}
               </div>
+              {(selectedDoc.docType === "case_study" || selectedDoc.docType === "corporate_document") && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(selectedDoc.docType === "case_study"
+                    ? [
+                        ["clientProjectName", "Client / project name"],
+                        ["activityDescription", "Activity description"],
+                        ["services", "Services / capability areas"],
+                        ["startDate", "Start date (YYYY-MM-DD)"],
+                        ["endDate", "End date (YYYY-MM-DD)"],
+                        ["country", "Country"],
+                        ["region", "Region"],
+                        ["participationPercentage", "ONWRD participation (%)"],
+                        ["deliveryRole", "Prime / subconsultant / JV role"],
+                        ["responsibilityLevel", "Technical / supervisory / administrative"],
+                        ["contractValue", "Contract value (if permitted)"],
+                        ["referenceContact", "Reference/contact (if permitted)"],
+                        ["caribbeanRelevanceDetail", "Caribbean relevance"],
+                        ["sourceUrl", "Source link"],
+                      ]
+                    : [["corporateDocumentKind", "Document kind (e.g. articles_of_incorporation)"]]
+                  ).map(([key, label]) => (
+                    <label key={key} className="space-y-1 text-sm">
+                      <span>{label}</span>
+                      {key === "activityDescription" ? (
+                        <Textarea rows={3} value={recordForm[key] ?? ""} onChange={(event) => setRecordForm((old) => ({ ...old, [key]: event.target.value }))} />
+                      ) : (
+                        <Input value={recordForm[key] ?? ""} onChange={(event) => setRecordForm((old) => ({ ...old, [key]: event.target.value }))} />
+                      )}
+                    </label>
+                  ))}
+                  {selectedDoc.docType === "case_study" && (
+                    <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1 text-sm">
+                        <span>Public-citation permission</span>
+                        <select className="w-full rounded-md border bg-background px-3 py-2" value={recordForm.publicCitationPermission ?? ""} onChange={(event) => setRecordForm((old) => ({ ...old, publicCitationPermission: event.target.value }))}>
+                          <option value="">Unknown — confirm before submission</option>
+                          <option value="true">Approved</option>
+                          <option value="false">Not approved</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-sm">
+                        <span>Caribbean relevance</span>
+                        <select className="w-full rounded-md border bg-background px-3 py-2" value={recordForm.caribbeanRelevance ?? ""} onChange={(event) => setRecordForm((old) => ({ ...old, caribbeanRelevance: event.target.value, caribbeanRelevanceDetail: event.target.value === "true" ? (old.caribbeanRelevanceDetail || "Relevant") : old.caribbeanRelevanceDetail }))}>
+                          <option value="">Unknown</option>
+                          <option value="true">Relevant</option>
+                          <option value="false">Not relevant</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  <Button className="sm:col-span-2" onClick={() => saveRecord.mutate()} disabled={saveRecord.isPending}>
+                    {saveRecord.isPending ? "Saving…" : "Save structured fields"}
+                  </Button>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <div className="text-xs text-muted-foreground">
                   Added {format(new Date(selectedDoc.createdAt), "MMM d, yyyy")}

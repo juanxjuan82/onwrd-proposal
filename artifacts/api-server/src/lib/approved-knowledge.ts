@@ -23,6 +23,22 @@ export interface ApprovedKnowledgeDoc {
   tags?: string | string[];
   /** Present on DB results; optional for backwards-compatible pure fixtures. */
   isApproved?: boolean;
+  clientProjectName?: string | null;
+  activityDescription?: string | null;
+  services?: string | string[] | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  country?: string | null;
+  region?: string | null;
+  participationPercentage?: string | number | null;
+  deliveryRole?: string | null;
+  responsibilityLevel?: string | null;
+  contractValue?: string | null;
+  referenceContact?: string | null;
+  caribbeanRelevance?: boolean | null;
+  caribbeanRelevanceDetail?: string | null;
+  publicCitationPermission?: boolean | null;
+  corporateDocumentKind?: string | null;
 }
 
 /** Fetch ONLY isApproved=true knowledge documents. */
@@ -36,6 +52,22 @@ export async function getApprovedKnowledge(): Promise<ApprovedKnowledgeDoc[]> {
       sourceUrl: knowledgeDocumentsTable.sourceUrl,
       tags: knowledgeDocumentsTable.tags,
       isApproved: knowledgeDocumentsTable.isApproved,
+      clientProjectName: knowledgeDocumentsTable.clientProjectName,
+      activityDescription: knowledgeDocumentsTable.activityDescription,
+      services: knowledgeDocumentsTable.services,
+      startDate: knowledgeDocumentsTable.startDate,
+      endDate: knowledgeDocumentsTable.endDate,
+      country: knowledgeDocumentsTable.country,
+      region: knowledgeDocumentsTable.region,
+      participationPercentage: knowledgeDocumentsTable.participationPercentage,
+      deliveryRole: knowledgeDocumentsTable.deliveryRole,
+      responsibilityLevel: knowledgeDocumentsTable.responsibilityLevel,
+      contractValue: knowledgeDocumentsTable.contractValue,
+      referenceContact: knowledgeDocumentsTable.referenceContact,
+      caribbeanRelevance: knowledgeDocumentsTable.caribbeanRelevance,
+      caribbeanRelevanceDetail: knowledgeDocumentsTable.caribbeanRelevanceDetail,
+      publicCitationPermission: knowledgeDocumentsTable.publicCitationPermission,
+      corporateDocumentKind: knowledgeDocumentsTable.corporateDocumentKind,
     })
     .from(knowledgeDocumentsTable)
     .where(eq(knowledgeDocumentsTable.isApproved, true));

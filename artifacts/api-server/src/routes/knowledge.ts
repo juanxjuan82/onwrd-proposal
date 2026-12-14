@@ -3,7 +3,7 @@ import multer from "multer";
 import mammoth from "mammoth";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { db } from "@workspace/db";
-import { knowledgeDocumentsTable } from "@workspace/db";
+import { knowledgeDocumentsTable, organizationProfileTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 
 const router = Router();
@@ -56,13 +56,54 @@ router.get("/knowledge", async (req, res) => {
   }
 });
 
+router.get("/knowledge/organization-profile", async (_req, res) => {
+  const [profile] = await db.select().from(organizationProfileTable).where(eq(organizationProfileTable.id, 1));
+  res.json(profile ?? null);
+});
+
+router.put("/knowledge/organization-profile", async (req, res) => {
+  const fields = [
+    "legalName", "authorizedRepresentative", "businessAddress", "telephone",
+    "contactEmail", "incorporationCountry", "idbMemberCountry",
+  ] as const;
+  const values = Object.fromEntries(fields.map((field) => [
+    field,
+    typeof req.body?.[field] === "string" ? req.body[field].trim() || null : null,
+  ]));
+  const [profile] = await db
+    .insert(organizationProfileTable)
+    .values({ id: 1, ...values, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: organizationProfileTable.id,
+      set: { ...values, updatedAt: new Date() },
+    })
+    .returning();
+  res.json(profile);
+});
+
 // ── Create knowledge document ──────────────────────────────────────────────
 router.post("/knowledge", async (req, res) => {
-  const { title, content, docType, tags } = req.body as {
+  const { title, content, docType, tags, ...structured } = req.body as {
     title: string;
     content: string;
     docType?: string;
     tags?: string[];
+    clientProjectName?: string;
+    activityDescription?: string;
+    services?: string | string[];
+    startDate?: string | null;
+    endDate?: string | null;
+    country?: string;
+    region?: string;
+    participationPercentage?: number | string | null;
+    deliveryRole?: string;
+    responsibilityLevel?: string;
+    contractValue?: string;
+    referenceContact?: string;
+    caribbeanRelevance?: boolean | null;
+    caribbeanRelevanceDetail?: string;
+    publicCitationPermission?: boolean | null;
+    corporateDocumentKind?: string;
   };
 
   if (!title || !content) {
@@ -79,6 +120,7 @@ router.post("/knowledge", async (req, res) => {
         docType: docType ?? "capability",
         isApproved: false,
         tags: JSON.stringify(tags ?? []),
+        ...normalizeStructuredFields(structured),
       })
       .returning();
     res.status(201).json(doc);
@@ -110,8 +152,15 @@ router.post("/knowledge/import-file", upload.single("file"), async (req, res) =>
       const result = await mammoth.extractRawText({ buffer });
       extractedText = result.value;
     } else if (mimetype === "application/pdf" || name.endsWith(".pdf")) {
-      const result = await pdfParse(buffer);
-      extractedText = result.text;
+      try {
+        const result = await pdfParse(buffer);
+        extractedText = result.text;
+      } catch {
+        res.status(422).json({
+          error: "The PDF could not be read. Check that it is valid; scanned PDFs need a text-selectable copy or manual text entry. OCR is not run automatically.",
+        });
+        return;
+      }
     } else if (mimetype === "text/plain" || name.endsWith(".txt")) {
       extractedText = buffer.toString("utf-8");
     } else {
@@ -175,11 +224,12 @@ router.put("/knowledge/:id", async (req, res) => {
     return;
   }
 
-  const { title, content, docType, tags } = req.body as {
+  const { title, content, docType, tags, ...structured } = req.body as {
     title?: string;
     content?: string;
     docType?: string;
     tags?: string[];
+    [key: string]: unknown;
   };
 
   try {
@@ -188,6 +238,7 @@ router.put("/knowledge/:id", async (req, res) => {
     if (content !== undefined) updateData.content = content;
     if (docType !== undefined) updateData.docType = docType;
     if (tags !== undefined) updateData.tags = JSON.stringify(tags);
+    Object.assign(updateData, normalizeStructuredFields(structured));
 
     const [updated] = await db
       .update(knowledgeDocumentsTable)
@@ -205,6 +256,34 @@ router.put("/knowledge/:id", async (req, res) => {
     res.status(500).json({ error: "Failed to update knowledge document" });
   }
 });
+
+function normalizeStructuredFields(input: Record<string, unknown>): Record<string, unknown> {
+  const nullableTextFields = [
+    "clientProjectName", "activityDescription", "country", "region", "deliveryRole",
+    "responsibilityLevel", "contractValue", "referenceContact", "caribbeanRelevanceDetail",
+    "corporateDocumentKind", "sourceUrl",
+  ];
+  const result: Record<string, unknown> = {};
+  for (const field of nullableTextFields) {
+    if (field in input) result[field] = typeof input[field] === "string" ? input[field].trim() || null : null;
+  }
+  if ("services" in input) {
+    const value = input.services;
+    result.services = JSON.stringify(Array.isArray(value) ? value : String(value ?? "").split(",").map((part) => part.trim()).filter(Boolean));
+  }
+  for (const field of ["startDate", "endDate"] as const) {
+    if (field in input) result[field] = input[field] || null;
+  }
+  if ("participationPercentage" in input) {
+    const value = input.participationPercentage;
+    const number = value === null || value === "" ? null : Number(value);
+    result.participationPercentage = number !== null && Number.isFinite(number) && number >= 0 && number <= 100 ? String(number) : null;
+  }
+  for (const field of ["caribbeanRelevance", "publicCitationPermission"] as const) {
+    if (field in input) result[field] = typeof input[field] === "boolean" ? input[field] : null;
+  }
+  return result;
+}
 
 // ── Approve for reuse ──────────────────────────────────────────────────────
 router.post("/knowledge/:id/approve-for-reuse", async (req, res) => {

@@ -330,7 +330,7 @@ describe("§G run-full-generation and proposals workspace", () => {
 
   it("runFullGenerationBackground is invoked with void after 202 response", () => {
     assert.ok(
-      oppsSrc.includes("void runFullGenerationBackground(id, proposalId, generationAttemptId)"),
+      /void runFullGenerationBackground\(id, proposalId, generationAttemptId, generateWithPlaceholders\)/.test(oppsSrc),
       "background pipeline must be launched with void (fire-and-forget) after responding 202"
     );
   });

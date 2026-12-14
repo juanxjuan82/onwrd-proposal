@@ -141,6 +141,54 @@ export const dbReady: Promise<void> = pool
          ADD COLUMN IF NOT EXISTS injection_warning boolean NOT NULL DEFAULT false`,
     ),
   )
+  .then(() =>
+    pool.query(
+      `ALTER TABLE tenders
+         ADD COLUMN IF NOT EXISTS submission_type text NOT NULL DEFAULT 'unknown',
+         ADD COLUMN IF NOT EXISTS submission_page_limit integer`,
+    ),
+  )
+  .then(() =>
+    pool.query(
+      `ALTER TABLE knowledge_documents
+         ADD COLUMN IF NOT EXISTS client_project_name text,
+         ADD COLUMN IF NOT EXISTS activity_description text,
+         ADD COLUMN IF NOT EXISTS services text,
+         ADD COLUMN IF NOT EXISTS start_date date,
+         ADD COLUMN IF NOT EXISTS end_date date,
+         ADD COLUMN IF NOT EXISTS country text,
+         ADD COLUMN IF NOT EXISTS region text,
+         ADD COLUMN IF NOT EXISTS participation_percentage numeric(5,2),
+         ADD COLUMN IF NOT EXISTS delivery_role text,
+         ADD COLUMN IF NOT EXISTS responsibility_level text,
+         ADD COLUMN IF NOT EXISTS contract_value text,
+         ADD COLUMN IF NOT EXISTS reference_contact text,
+         ADD COLUMN IF NOT EXISTS caribbean_relevance boolean,
+         ADD COLUMN IF NOT EXISTS caribbean_relevance_detail text,
+         ADD COLUMN IF NOT EXISTS public_citation_permission boolean,
+         ADD COLUMN IF NOT EXISTS corporate_document_kind text`,
+    ),
+  )
+  .then(() =>
+    pool.query(
+      `CREATE TABLE IF NOT EXISTS organization_profile (
+         id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+         legal_name text,
+         authorized_representative text,
+         business_address text,
+         telephone text,
+         contact_email text,
+         incorporation_country text,
+         idb_member_country text,
+         updated_at timestamp NOT NULL DEFAULT now()
+       )`,
+    ),
+  )
+  .then(() =>
+    pool.query(
+      `INSERT INTO organization_profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
+    ),
+  )
   // intake_drafts upsert relies on ON CONFLICT (submission_key), which needs a
   // full (non-partial) unique constraint.
   .then(() =>

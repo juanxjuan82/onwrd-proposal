@@ -11,6 +11,8 @@ import {
   bidScoresTable,
   proposalSectionsTable,
   proposalStrategiesTable,
+  knowledgeDocumentsTable,
+  organizationProfileTable,
 } from "@workspace/db";
 import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import { invokeAI, type AIResult } from "../lib/ai-gateway.js";
@@ -25,6 +27,8 @@ import {
 import { getApprovedKnowledge } from "../lib/approved-knowledge.js";
 import { matchRequirementsToKnowledge } from "../lib/deterministic-knowledge-matching.js";
 import { applyDeterministicScore } from "../lib/apply-deterministic-score.js";
+import { classifySubmissionType, extractSubmissionPageLimit, isSubmissionType } from "../lib/submission-type.js";
+import { buildEoiPreflight } from "../lib/eoi-preflight.js";
 import {
   SECTION_DEFINITIONS,
   buildBriefText,
@@ -243,6 +247,36 @@ async function runExtractRequirements(
   });
 }
 
+async function loadEoiPreflight(tender: typeof tendersTable.$inferSelect) {
+  const requirements = await db
+    .select()
+    .from(tenderRequirementsTable)
+    .where(eq(tenderRequirementsTable.tenderId, tender.id))
+    .orderBy(tenderRequirementsTable.orderIndex);
+  const [profile] = await db
+    .select()
+    .from(organizationProfileTable)
+    .where(eq(organizationProfileTable.id, 1));
+  const corporateDocuments = await db
+    .select({
+      id: knowledgeDocumentsTable.id,
+      title: knowledgeDocumentsTable.title,
+      corporateDocumentKind: knowledgeDocumentsTable.corporateDocumentKind,
+      isApproved: knowledgeDocumentsTable.isApproved,
+      sourceUrl: knowledgeDocumentsTable.sourceUrl,
+    })
+    .from(knowledgeDocumentsTable)
+    .where(eq(knowledgeDocumentsTable.docType, "corporate_document"));
+  return buildEoiPreflight({
+    requirements,
+    approvedDocuments: await getApprovedKnowledge(),
+    corporateDocuments,
+    profile: profile ?? null,
+    fullSourceText: tender.rawText || tender.description,
+    pageLimit: tender.submissionPageLimit ?? null,
+  });
+}
+
 // ── Step 2: Bid scoring (deterministic — no AI call) ─────────────────────────
 // Instant rules-based evaluation; cancelSignal is accepted for pipeline
 // compatibility but not used (scoring is synchronous, < 5 ms).
@@ -310,11 +344,12 @@ Do not select, recommend, or name case studies or past clients. Reusable evidenc
 ${wrapUntrusted(`Title: ${tender.title}
 Agency: ${tender.agency}
 Category: ${tender.category}
+Submission type: ${tender.submissionType}
 Value: ${tender.valueAmount ?? "Not specified"}
 Deadline: ${tender.deadline ? new Date(tender.deadline).toDateString() : "Not specified"}
 
-Description:
-${tender.description}
+Full uploaded source document (bounded head and tail):
+${truncateToTokenBudget(tender.rawText || tender.description)}
 
 Requirements (extracted from the source):
 ${requirementsSummary}`)}
@@ -729,11 +764,11 @@ router.get("/opportunities", async (req, res) => {
 router.post("/opportunities", async (req, res) => {
   const {
     title, agency, description, category,
-    deadline, valueAmount, sourceUrl, contactInfo, rawText, sourceType,
+    deadline, valueAmount, sourceUrl, contactInfo, rawText, sourceType, submissionType,
   } = req.body as {
     title: string; agency: string; description: string; category?: string;
     deadline?: string; valueAmount?: string; sourceUrl?: string;
-    contactInfo?: string; rawText?: string; sourceType?: string;
+    contactInfo?: string; rawText?: string; sourceType?: string; submissionType?: string;
   };
 
   if (!title || !agency || !description) {
@@ -754,6 +789,10 @@ router.post("/opportunities", async (req, res) => {
         sourceUrl:   sourceUrl   ?? null,
         contactInfo: contactInfo ?? null,
         rawText:     rawText     ?? null,
+        submissionType: isSubmissionType(submissionType)
+          ? submissionType
+          : classifySubmissionType(rawText || description),
+        submissionPageLimit: extractSubmissionPageLimit(rawText || description),
         injectionWarning: computeInjectionWarning(
           title, agency, category, rawText, description, sourceUrl, contactInfo,
         ),
@@ -835,10 +874,12 @@ router.put("/opportunities/:id", async (req, res) => {
   const {
     status, title, agency, description,
     category, valueAmount, deadline, rawText, contactInfo, sourceUrl,
+    submissionType, submissionPageLimit,
   } = req.body as {
     status?: string; title?: string; agency?: string; description?: string;
     category?: string; valueAmount?: string; deadline?: string;
     rawText?: string; contactInfo?: string; sourceUrl?: string;
+    submissionType?: string; submissionPageLimit?: number | null;
   };
 
   try {
@@ -851,6 +892,16 @@ router.put("/opportunities/:id", async (req, res) => {
     if (valueAmount !== undefined) updateData.valueAmount = valueAmount || null;
     if (deadline    !== undefined) updateData.deadline    = deadline ? new Date(deadline) : null;
     if (rawText     !== undefined) updateData.rawText     = rawText || null;
+    if (submissionType !== undefined) {
+      if (!isSubmissionType(submissionType)) {
+        res.status(400).json({ error: "Invalid submission type" });
+        return;
+      }
+      updateData.submissionType = submissionType;
+    }
+    if (submissionPageLimit !== undefined) {
+      updateData.submissionPageLimit = submissionPageLimit;
+    }
     if (
       rawText !== undefined || description !== undefined ||
       title !== undefined || agency !== undefined || category !== undefined ||
@@ -1702,6 +1753,7 @@ async function runFullGenerationBackground(
   tenderId: number,
   proposalId: number,
   generationAttemptId: string,
+  generateWithPlaceholders: boolean,
 ): Promise<void> {
   let activePhase = "extracting";
   const stopHeartbeat = startGenerationHeartbeat(proposalId, generationAttemptId);
@@ -1809,6 +1861,7 @@ async function runFullGenerationBackground(
       briefText:       buildBriefText(tender, requirements),
       strategyContext: buildStrategyContext(latestStrategy),
       generationAttemptId,
+      generateWithPlaceholders,
     });
 
     // Mark orchestration complete
@@ -1821,12 +1874,73 @@ async function runFullGenerationBackground(
   }
 }
 
+router.post("/opportunities/:id/preflight", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  try {
+    let [tender] = await db.select().from(tendersTable).where(eq(tendersTable.id, id));
+    if (!tender) { res.status(404).json({ error: "Opportunity not found" }); return; }
+    if (tender.submissionType !== "eoi") {
+      const requirements = await db
+        .select()
+        .from(tenderRequirementsTable)
+        .where(eq(tenderRequirementsTable.tenderId, id))
+        .orderBy(tenderRequirementsTable.orderIndex);
+      res.json({
+        submissionType: tender.submissionType,
+        requirementPlan: requirements.map((requirement) => ({
+          requirementId: requirement.id,
+          requirementText: requirement.requirementText,
+          isMandatory: requirement.isMandatory ?? true,
+          status: "address_in_draft",
+          evidenceKnowledgeIds: [],
+          note: "The existing proposal workflow will address this item.",
+        })),
+        missingFirmFacts: [],
+        missingExperienceFields: [],
+        missingCorporateDocuments: [],
+        hasMandatoryGaps: false,
+      });
+      return;
+    }
+    const existing = await db
+      .select({ id: tenderRequirementsTable.id })
+      .from(tenderRequirementsTable)
+      .where(eq(tenderRequirementsTable.tenderId, id));
+    if (existing.length === 0) {
+      const extracted = await runExtractRequirements(id);
+      if (extracted.length === 0) {
+        res.status(422).json({ error: "No requirements could be extracted from the source document." });
+        return;
+      }
+      [tender] = await db.select().from(tendersTable).where(eq(tendersTable.id, id));
+    }
+    res.json(await loadEoiPreflight(tender));
+  } catch (err) {
+    req.log.error({ err }, "EOI preflight failed");
+    res.status(500).json({ error: "Could not prepare the compliance plan" });
+  }
+});
+
 router.post("/opportunities/:id/run-full-generation", async (req, res) => {
   const id = Number(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const [tender] = await db.select().from(tendersTable).where(eq(tendersTable.id, id));
   if (!tender) { res.status(404).json({ error: "Opportunity not found" }); return; }
+  const generateWithPlaceholders =
+    (req.body as { generateWithPlaceholders?: unknown } | undefined)?.generateWithPlaceholders === true;
+  if (tender.submissionType === "eoi") {
+    const preflight = await loadEoiPreflight(tender);
+    if (preflight.hasMandatoryGaps && !generateWithPlaceholders) {
+      res.status(409).json({
+        error: "EOI evidence gaps require review before generation.",
+        code: "EOI_MISSING_EVIDENCE",
+        preflight,
+      });
+      return;
+    }
+  }
 
   const [existingRequirementCount] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -1995,7 +2109,7 @@ ${tender.description}`;
   }
 
   res.status(202).json({ proposalId, generationStatus: "extracting" });
-  void runFullGenerationBackground(id, proposalId, generationAttemptId);
+  void runFullGenerationBackground(id, proposalId, generationAttemptId, generateWithPlaceholders);
 });
 
 // ── Manual tender import ───────────────────────────────────────────────────
@@ -2040,7 +2154,15 @@ router.post("/tenders/manual", (req, res, next) => {
         const result = await mammoth.extractRawText({ buffer });
         rawText = result.value;
       } else if (mimetype === "application/pdf" || name.endsWith(".pdf")) {
-        const result = await pdfParse(buffer);
+        let result: Awaited<ReturnType<typeof pdfParse>>;
+        try {
+          result = await pdfParse(buffer);
+        } catch {
+          res.status(422).json({
+            error: "The PDF could not be read. Check that it is a valid document; scanned PDFs need a text-selectable copy or manual text entry. OCR is not run automatically.",
+          });
+          return;
+        }
         rawText = (result.text ?? "").trim();
         if (!rawText) {
           res.status(400).json({
@@ -2119,6 +2241,8 @@ router.post("/tenders/manual", (req, res, next) => {
         sourceUrl:   sourceUrl ?? null,
         contactInfo: meta.contactInfo ?? null,
         rawText,
+        submissionType: classifySubmissionType(rawText),
+        submissionPageLimit: extractSubmissionPageLimit(rawText),
         injectionWarning: computeInjectionWarning(
           meta.title, meta.agency, meta.contactInfo, sourceUrl, rawText,
         ),

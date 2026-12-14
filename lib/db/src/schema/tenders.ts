@@ -14,6 +14,8 @@ export const tendersTable = pgTable("tenders", {
   valueAmount: text("value_amount"),
   sourceUrl: text("source_url"),
   sourceType: text("source_type"),
+  submissionType: text("submission_type").notNull().default("unknown"),
+  submissionPageLimit: integer("submission_page_limit"),
   contactInfo: text("contact_info"),
   rawText: text("raw_text"),
   injectionWarning: boolean("injection_warning").notNull().default(false),

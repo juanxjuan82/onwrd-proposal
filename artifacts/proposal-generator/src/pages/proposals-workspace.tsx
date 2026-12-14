@@ -44,6 +44,7 @@ interface WorkspaceItem {
   category: string;
   status: string;
   sourceType: string | null;
+  submissionType?: "eoi" | "rfp" | "rfq" | "unknown";
   deadline: string | null;
   valueAmount: string | null;
   sourceUrl: string | null;
@@ -375,6 +376,10 @@ export default function ProposalsWorkspace() {
     new Set(),
   );
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [preflightOpen, setPreflightOpen] = useState(false);
+  const [preflight, setPreflight] = useState<any>(null);
+  const [preflightOpportunityId, setPreflightOpportunityId] = useState<number | null>(null);
+  const [editableSubmissionType, setEditableSubmissionType] = useState("unknown");
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const search = useSearch();
 
@@ -449,26 +454,59 @@ export default function ProposalsWorkspace() {
   const handleGenerate = async (opportunityId: number) => {
     setGeneratingId(opportunityId);
     try {
-      const r = await fetch(`${BASE}/api/opportunities/${opportunityId}/run-full-generation`, {
+      const r = await fetch(`${BASE}/api/opportunities/${opportunityId}/preflight`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
-      const body = await r.json() as { proposalId?: number; generationStatus?: string; error?: string; code?: string };
-
+      const body = await r.json();
       if (!r.ok) {
-        if (body.code === "google_doc_canonical") {
-          toast({ title: "Already in Google Docs", description: "This proposal is already a Google Doc.", variant: "destructive" });
-          return;
-        }
-        toast({ title: "Failed to start generation", description: body.error ?? "Unknown error", variant: "destructive" });
+        toast({ title: "Could not prepare review", description: body.error ?? "Unknown error", variant: "destructive" });
         return;
       }
-
-      toast({ title: "Generating proposal…", description: "We'll update this card as each phase completes." });
-      // Refresh immediately then polling takes over
-      await fetchWorkspace();
+      const item = items.find((entry) => entry.id === opportunityId);
+      setEditableSubmissionType(item?.submissionType ?? "unknown");
+      setPreflight(body);
+      setPreflightOpportunityId(opportunityId);
+      setPreflightOpen(true);
     } catch (err) {
       toast({ title: "Error", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setGeneratingId(null);
+    }
+  };
+
+  const confirmGenerate = async (withPlaceholders: boolean) => {
+    if (preflightOpportunityId === null) return;
+    setGeneratingId(preflightOpportunityId);
+    try {
+      const item = items.find((entry) => entry.id === preflightOpportunityId);
+      if (item?.submissionType !== editableSubmissionType) {
+        const saved = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ submissionType: editableSubmissionType }),
+        });
+        if (!saved.ok) throw new Error("Could not save the submission type.");
+        const checked = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/preflight`, { method: "POST" });
+        const nextPreflight = await checked.json();
+        if (!checked.ok) throw new Error(nextPreflight.error ?? "Could not refresh the compliance plan.");
+        setPreflight(nextPreflight);
+        await fetchWorkspace();
+        toast({ title: "Submission type saved", description: "Review the updated compliance plan, then continue." });
+        return;
+      }
+      const response = await fetch(`${BASE}/api/opportunities/${preflightOpportunityId}/run-full-generation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ generateWithPlaceholders: withPlaceholders }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not start generation.");
+      setPreflightOpen(false);
+      toast({ title: "Generating proposal…", description: "The draft will use the source document and compliance plan." });
+      await fetchWorkspace();
+    } catch (err) {
+      toast({ title: "Generation not started", description: (err as Error).message, variant: "destructive" });
     } finally {
       setGeneratingId(null);
     }
@@ -642,6 +680,75 @@ export default function ProposalsWorkspace() {
           ))}
         </div>
       )}
+
+      <AlertDialog open={preflightOpen} onOpenChange={setPreflightOpen}>
+        <AlertDialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Review submission type and evidence gaps</AlertDialogTitle>
+            <AlertDialogDescription>
+              The source document and extracted requirements will guide the draft. An EOI is not a full technical proposal.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="block text-sm font-medium">
+            Submission type
+            <select
+              className="mt-2 block w-full rounded-md border bg-background px-3 py-2"
+              value={editableSubmissionType}
+              onChange={(event) => setEditableSubmissionType(event.target.value)}
+            >
+              <option value="eoi">EOI / qualifications</option>
+              <option value="rfp">RFP / technical proposal</option>
+              <option value="rfq">RFQ / quotation</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+          {preflight && (
+            <div className="space-y-3 text-sm">
+              <p className="font-medium">Requirement plan: {preflight.requirementPlan?.length ?? 0} source requirements reviewed.</p>
+              {preflight.pagePlan?.instruction && <p className="text-muted-foreground">{preflight.pagePlan.instruction}</p>}
+              {[
+                ["Missing firm facts", preflight.missingFirmFacts],
+                ["Incomplete experience records", (preflight.missingExperienceFields ?? []).map((record: any) => `${record.title}: ${record.fields.join(", ")}`)],
+                ["Missing corporate documents", preflight.missingCorporateDocuments],
+              ].map(([heading, values]) => Array.isArray(values) && values.length > 0 && (
+                <div key={String(heading)}>
+                  <p className="font-medium text-amber-700 dark:text-amber-300">{heading}</p>
+                  <ul className="list-disc pl-5 text-muted-foreground">
+                    {values.map((value: string) => <li key={value}>{value}</li>)}
+                  </ul>
+                </div>
+              ))}
+              <div className="max-h-40 overflow-y-auto rounded border p-3">
+                {(preflight.requirementPlan ?? []).map((item: any) => (
+                  <p key={item.requirementId} className="mb-2">
+                    <span className="font-medium">{item.isMandatory ? "Mandatory" : "Optional"} — {item.status}:</span> {item.requirementText}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+          <AlertDialogFooter className="gap-2 sm:justify-between">
+            <div className="flex gap-2">
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              {(preflight?.hasMandatoryGaps || editableSubmissionType === "eoi") && (
+                <Button variant="outline" onClick={() => { window.location.href = `${BASE}/knowledge`; }}>
+                  Add firm or experience data
+                </Button>
+              )}
+            </div>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void confirmGenerate(Boolean(preflight?.hasMandatoryGaps && editableSubmissionType === "eoi"));
+              }}
+            >
+              {preflight?.hasMandatoryGaps && editableSubmissionType === "eoi"
+                ? "Generate with placeholders"
+                : "Generate proposal"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
         <AlertDialogContent>

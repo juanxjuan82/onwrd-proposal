@@ -9,12 +9,48 @@ import {
   proposalsTable,
   tenderRequirementsTable,
   googleExportsTable,
+  knowledgeDocumentsTable,
+  organizationProfileTable,
 } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 import { invokeAI } from "../lib/ai-gateway.js";
 import { wrapUntrusted, UNTRUSTED_CONTENT_POLICY, scanBannedPhrases } from "../lib/prompt-safety.js";
 import { getApprovedKnowledge, scanUnverifiedCredentials, scanDocumentCredentials } from "../lib/approved-knowledge.js";
 import { tendersTable } from "@workspace/db";
+import { buildEoiPreflight } from "../lib/eoi-preflight.js";
+
+async function eoiPreExportGaps(tenderId: number | null): Promise<string[]> {
+  if (!tenderId) return [];
+  const [tender] = await db.select().from(tendersTable).where(eq(tendersTable.id, tenderId));
+  if (!tender || tender.submissionType !== "eoi") return [];
+  const requirements = await db.select().from(tenderRequirementsTable)
+    .where(eq(tenderRequirementsTable.tenderId, tenderId))
+    .orderBy(tenderRequirementsTable.orderIndex);
+  const approvedDocuments = await getApprovedKnowledge();
+  const corporateDocuments = await db.select({
+    id: knowledgeDocumentsTable.id,
+    title: knowledgeDocumentsTable.title,
+    corporateDocumentKind: knowledgeDocumentsTable.corporateDocumentKind,
+    isApproved: knowledgeDocumentsTable.isApproved,
+    sourceUrl: knowledgeDocumentsTable.sourceUrl,
+  }).from(knowledgeDocumentsTable)
+    .where(eq(knowledgeDocumentsTable.docType, "corporate_document"));
+  const [profile] = await db.select().from(organizationProfileTable)
+    .where(eq(organizationProfileTable.id, 1));
+  const preflight = buildEoiPreflight({
+    requirements,
+    approvedDocuments,
+    corporateDocuments,
+    profile: profile ?? null,
+    fullSourceText: tender.rawText || tender.description,
+    pageLimit: tender.submissionPageLimit ?? null,
+  });
+  return [
+    ...preflight.missingFirmFacts.map((field) => `Missing firm fact: ${field}`),
+    ...preflight.missingExperienceFields.map((record) => `${record.title}: ${record.fields.join(", ")}`),
+    ...preflight.missingCorporateDocuments.map((document) => `Missing required attachment: ${document}`),
+  ];
+}
 
 /**
  * Recompute the unverified-credentials list for a proposal from its
@@ -909,6 +945,16 @@ router.post("/proposals/:id/export", async (req, res) => {
     proposalId,
     proposal.tenderId,
   );
+  const eoiGaps = await eoiPreExportGaps(proposal.tenderId);
+  if (eoiGaps.length > 0) {
+    res.status(422).json({
+      error: "Sharing blocked: this EOI still has missing firm, experience, or corporate-document information.",
+      code: "eoi_completeness_required",
+      blockers: eoiGaps,
+      hint: "Complete the Knowledge Library records before sharing. Placeholder overrides do not mark the EOI complete.",
+    });
+    return;
+  }
   if (
     !hasComplianceOverride &&
     (revokedEvidence.length > 0 || unresolvedMandatory.length > 0)

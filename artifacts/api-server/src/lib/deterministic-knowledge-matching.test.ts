@@ -98,7 +98,7 @@ describe("deterministic knowledge matching", () => {
     );
     assert.deepEqual(
       matches[0].sources.map((source) => source.knowledgeDocumentId),
-      [10, 20],
+      [10, 20, 30],
     );
   });
 
@@ -154,7 +154,7 @@ describe("deterministic knowledge matching", () => {
     assert.equal(match.method, KNOWLEDGE_MATCH_METHOD);
     assert.equal(match.sources[0].sourceUrl, "https://example.com/capability");
     assert.match(match.sources[0].excerpt, /digital marketing campaign strategy/i);
-    assert.ok(match.sources[0].excerpt.length <= 502);
+    assert.ok(match.sources[0].excerpt.length <= 1502);
   });
 
   it("formats only matched approved sources for the generation context", () => {
