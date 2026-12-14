@@ -22,6 +22,7 @@ import {
 import { promoteDiscoveredTender } from "../lib/promote-discovered-tender.js";
 import {
   DEFAULT_DIGEST_RECIPIENTS,
+  DIGEST_EMAIL_PAUSED,
   parseDigestRecipients,
   shouldUpgradeLegacyRecipients,
   validateDigestRecipients,
@@ -534,10 +535,18 @@ async function getOrCreateDigestSettings() {
 
 router.get("/tender-digest-settings", async (_req, res) => {
   const settings = await getOrCreateDigestSettings();
-  res.json({ ...settings, emails: parseDigestRecipients(settings.emails) });
+  res.json({
+    ...settings,
+    emails: parseDigestRecipients(settings.emails),
+    deliveryPaused: DIGEST_EMAIL_PAUSED,
+  });
 });
 
 router.post("/tender-digest-settings/test", async (req, res) => {
+  if (DIGEST_EMAIL_PAUSED) {
+    res.status(503).json({ error: "Tender digest email is currently paused." });
+    return;
+  }
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     res.status(400).json({ error: "RESEND_API_KEY secret is not set. Add it in the Replit Secrets panel." });
@@ -739,7 +748,11 @@ router.put("/tender-digest-settings", async (req, res) => {
     .set(updates)
     .where(eq(tenderDigestSettingsTable.id, settings.id))
     .returning();
-  res.json({ ...updated, emails: JSON.parse(updated.emails) });
+  res.json({
+    ...updated,
+    emails: JSON.parse(updated.emails),
+    deliveryPaused: DIGEST_EMAIL_PAUSED,
+  });
 });
 
 router.post("/tender-intelligence/notify-billing", async (req, res) => {

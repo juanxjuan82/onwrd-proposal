@@ -8,6 +8,7 @@ import {
   abandonExpiredDrafts,
   isBarbadosMonday,
   millisecondsUntilNextWeeklyDigest,
+  sendDigestEmail,
 } from "./scheduler.js";
 
 test("HTTP server does not start the production scheduler", () => {
@@ -18,6 +19,10 @@ test("HTTP server does not start the production scheduler", () => {
 test("one-shot worker and cleanup entry points are exported", () => {
   assert.equal(typeof runScheduledCrawl, "function");
   assert.equal(typeof abandonExpiredDrafts, "function");
+});
+
+test("paused digest email is skipped before checking credentials or querying data", async () => {
+  assert.deepEqual(await sendDigestEmail(), { status: "skipped", reason: "disabled" });
 });
 
 test("development digest URL is not used in production", () => {

@@ -112,6 +112,7 @@ interface DigestSettings {
   id: number;
   emails: string[];
   enabled: boolean;
+  deliveryPaused?: boolean;
 }
 
 interface QualityMetrics {
@@ -803,7 +804,7 @@ export default function SettingsSources() {
               <div>
                 <h3 className="font-medium text-white text-sm">Daily Digest Email</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Sent each weekday morning after the 8am crawl with new Pursue and Consider opportunities.
+                  Daily crawling continues; digest email delivery is currently paused.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -811,14 +812,15 @@ export default function SettingsSources() {
                   size="sm"
                   variant="outline"
                   onClick={() => sendTestEmail.mutate()}
-                  disabled={sendTestEmail.isPending}
+                  disabled={sendTestEmail.isPending || digest?.deliveryPaused}
                 >
                   <Send className={`w-3.5 h-3.5 mr-1.5 ${sendTestEmail.isPending ? "animate-pulse" : ""}`} />
-                  {sendTestEmail.isPending ? "Sending…" : "Send Test"}
+                  {digest?.deliveryPaused ? "Email Paused" : sendTestEmail.isPending ? "Sending…" : "Send Test"}
                 </Button>
                 <Switch
-                  checked={digest?.enabled ?? true}
+                  checked={!digest?.deliveryPaused && (digest?.enabled ?? true)}
                   onCheckedChange={(enabled) => updateDigest.mutate({ enabled })}
+                  disabled={digest?.deliveryPaused}
                 />
               </div>
             </div>

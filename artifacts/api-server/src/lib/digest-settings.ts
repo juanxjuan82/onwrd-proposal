@@ -4,6 +4,9 @@ export const DEFAULT_DIGEST_RECIPIENTS = [
   "j.aymes@onwrdadvisors.com",
 ] as const;
 
+// Explicit pause switch for all tender-digest email delivery paths.
+export const DIGEST_EMAIL_PAUSED = true;
+
 const LEGACY_DEFAULT_DIGEST_RECIPIENTS = ["j.aymes@onwrdadvisors.com"];
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

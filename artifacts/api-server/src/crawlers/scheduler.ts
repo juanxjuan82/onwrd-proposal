@@ -5,6 +5,7 @@ import { discoveredTendersTable, tenderDigestSettingsTable, intakeDraftsTable } 
 import { eq, and, inArray, gte, lt, desc } from "drizzle-orm";
 import {
   DEFAULT_DIGEST_RECIPIENTS,
+  DIGEST_EMAIL_PAUSED,
   parseDigestRecipients,
   shouldUpgradeLegacyRecipients,
 } from "../lib/digest-settings.js";
@@ -78,6 +79,8 @@ export function getDigestAppBase(): string {
 }
 
 export async function sendDigestEmail(windowDays = 7): Promise<DigestSendResult> {
+  if (DIGEST_EMAIL_PAUSED) return { status: "skipped", reason: "disabled" };
+
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { status: "skipped", reason: "missing_api_key" };
 
@@ -365,14 +368,6 @@ export function startFallbackScheduler(): void {
     void run();
     setInterval(() => void run(), 24 * 60 * 60 * 1000);
   }, delay);
-  const scheduleWeeklyDigest = () => {
-    setTimeout(() => {
-      void sendDigestEmail(7).then((digest) => {
-        console.log(JSON.stringify({ event: "fallback_weekly_digest_finished", ...digest }));
-      }).finally(scheduleWeeklyDigest);
-    }, millisecondsUntilNextWeeklyDigest());
-  };
-  scheduleWeeklyDigest();
   setInterval(() => void cleanup(), 60 * 60 * 1000);
-  console.warn("[tender-fallback] Dedicated worker is not enabled; weekday crawls and Monday weekly digest are active.");
+  console.warn("[tender-fallback] Dedicated worker is not enabled; daily crawls are active and digest email is paused.");
 }
